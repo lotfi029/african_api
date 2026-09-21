@@ -22,6 +22,8 @@
     "migrate": "node scripts/migrate.mjs",
     "migrate:status": "node scripts/migrate.mjs --status",
     "db:reset": "node scripts/db-reset.mjs",
+    "db:prod:verify": "node scripts/import-production-db.mjs",
+    "db:prod:import": "node scripts/import-production-db.mjs --import",
     "seed": "node tools/seed-from-prototype.mjs",
     "schema:check": "typeorm schema:log -d dist/database/data-source.js",
     "openapi": "node scripts/export-openapi.mjs",

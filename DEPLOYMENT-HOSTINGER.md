@@ -89,6 +89,12 @@ It deliberately omits `migrations/dev/003_dev_sample.sql` (fake content, two
 dev accounts). A phpMyAdmin import has no `NODE_ENV` gate, so the file itself
 is the gate. Do not add it.
 
+Remote MySQL is enabled on this database, so the import can also be run from a
+developer machine — see §3.1. That is the better route: phpMyAdmin reports a
+partial import as a success, and the checks that matter here (collation,
+seeded row counts, the generated-column expression) are ones you have to run
+by hand afterwards either way.
+
 ### 1.5 One process, deliberately
 
 The response cache is an in-process LRU (`ecosystem.config.cjs` explains the
@@ -184,11 +190,7 @@ The ones that bite:
 
 ## 3. First deploy, in order
 
-1. **Database** — create it in hPanel (done: `u915282432_african_db`), confirm
-   its default collation is `utf8mb4_unicode_ci` under phpMyAdmin →
-   Operations, then import `scripts/darafrica-production-import.sql`. Run the
-   row counts and the `information_schema` collation query from that file's
-   header afterwards; verify rather than assume.
+1. **Database** — see §3.1.
 2. **Storage directory** — create the `STORAGE_ROOT` path from §1.2.
 3. **Environment variables** — the full set from §2.
 4. **Build settings** — app type `nest`, build script `build`, output directory
@@ -197,6 +199,50 @@ The ones that bite:
 5. **Deploy** — push to `main`, or start a build from the current head.
 6. **Verify** — §4. Do not skip it; a successful build tells you almost
    nothing, which is what §1.1 cost.
+
+### 3.1 Importing the schema
+
+The database itself already exists (`u915282432_african_db`, created in
+hPanel). What follows applies the schema and reference content to it.
+
+`npm run migrate` is not an option here (§1.4). Use one of these two.
+
+**Preferred — from your machine, over the remote connection.** Remote MySQL
+is already enabled for this database. Set the credentials in your shell (not
+on the command line, where they reach your shell history) and run:
+
+```bash
+DB_HOST=srv2081.hstgr.io DB_PORT=3306 \
+DB_USER=u915282432_african_api DB_NAME=u915282432_african_db \
+DB_PASSWORD='...' npm run db:prod:import
+```
+
+`scripts/import-production-db.mjs` refuses to run over a database that already
+holds tables (the SQL is one-shot `CREATE TABLE`, not an idempotent
+migration), applies the file, and then checks everything the SQL file's header
+says to check: table count, that every table collates `utf8mb4_unicode_ci`,
+that the content tables are empty, that `doc_categories` has 4 rows and
+`languages` is seeded, and that `typeorm_metadata` matches the server's own
+normalisation of the `meetings.meeting_year` expression.
+
+Re-run the read-only half at any time:
+
+```bash
+DB_HOST=... DB_USER=... DB_NAME=... DB_PASSWORD='...' npm run db:prod:verify
+```
+
+Both were tested end to end against MariaDB 10.11 before being committed: the
+import applies cleanly and produces 29 tables (27 plus the two bookkeeping
+ones).
+
+**Alternative — phpMyAdmin.** Open it from hPanel → Databases → phpMyAdmin,
+select `u915282432_african_db`, confirm the default collation is
+`utf8mb4_unicode_ci` under Operations, then Import →
+`scripts/darafrica-production-import.sql` (61 KB, well under the upload
+limit). phpMyAdmin will report success even on a partial import, so run the
+row counts and the `information_schema` collation query from the file's own
+header afterwards — or just run `npm run db:prod:verify`, which is the same
+checks without the clicking.
 
 ---
 
