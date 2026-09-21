@@ -58,9 +58,16 @@ Set it to a path that survives deploys:
 STORAGE_ROOT=/home/u915282432/domains/api.darafrica.org/storage/assets
 ```
 
-Create the directory once, over SSH or the hPanel File Manager, before the
-first upload. `HealthService` will `mkdir -p` it if it can, but it cannot
-choose the right location for you.
+The directory does not need to be created by hand:
+`HealthService.checkStorage()` calls `fs.mkdir(STORAGE_ROOT, { recursive: true })`
+and then write-tests it, so the first `GET /health/ready` after a deploy
+builds the whole path. What the app cannot do is choose the right location —
+that is what setting this variable is for.
+
+Deliberately outside `public_html`. Files are streamed by `FilesController`
+through `/files/:publicId`, never served directly by the web server, so
+putting the store under the document root would only add a way to fetch
+assets while bypassing the application.
 
 **Verify this before any real content is uploaded.** Recovering orphaned
 assets afterwards means matching `storage_key` values against old build
