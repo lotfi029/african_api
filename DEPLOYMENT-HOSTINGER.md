@@ -127,7 +127,28 @@ anything else. That is the cheap test, and it is reversible.
 This is also why CI pins Node 22 rather than 20: `undici`, pulled in by jsdom,
 calls `worker_threads.markAsUncloneable`, which does not exist before v22.10.0.
 
-### 1.7 Never ship `.env`
+### 1.7 `NODE_ENV=production` would otherwise break the build
+
+npm's `omit` config defaults to `dev` when `NODE_ENV` is `production`, and
+Hostinger passes the application's environment variables into the build. So
+setting `NODE_ENV=production` — which the app requires — made the build
+install 258 packages instead of 525 and fail with `sh: line 1: nest: command
+not found`, because `@nestjs/cli` is a devDependency.
+
+The repo's `.npmrc` sets `include=dev`, which overrides that default (and
+beats an explicit `--omit=dev`, since npm resolves `include` over `omit`).
+Do not delete it.
+
+hPanel's own build-failure analysis diagnoses this as "`@nestjs/cli` is
+missing from the project dependencies" and suggests moving it into
+`dependencies`. It is not missing, and moving it would be the wrong fix: the
+package is installed or not depending on `NODE_ENV`, and three earlier builds
+ran `nest build` from `devDependencies` without trouble. The same analysis
+blames Node v24.6.0; the `EBADENGINE` warnings are real (§1.6) but were
+present in the successful builds too, and hPanel only offers 18/20/22/24, so
+its suggestion of "24.15.0 or 26.0.0" is not a setting that exists.
+
+### 1.8 Never ship `.env`
 
 `@nestjs/config`'s `forRoot()` reads a `.env` from the working directory at
 import time and fills in any variable **not** already set in the environment.
