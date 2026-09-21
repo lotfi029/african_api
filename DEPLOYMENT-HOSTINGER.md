@@ -202,6 +202,10 @@ The ones that bite:
 
 ### 3.1 Importing the schema
 
+**Status: done.** The schema was imported on 21 September 2026 against the
+host's MariaDB 11.8.9 — 29 tables, all checks passing. What follows is the
+procedure, kept for a rebuild or a second environment.
+
 The database itself already exists (`u915282432_african_db`, created in
 hPanel). What follows applies the schema and reference content to it.
 
@@ -231,9 +235,17 @@ Re-run the read-only half at any time:
 DB_HOST=... DB_USER=... DB_NAME=... DB_PASSWORD='...' npm run db:prod:verify
 ```
 
-Both were tested end to end against MariaDB 10.11 before being committed: the
-import applies cleanly and produces 29 tables (27 plus the two bookkeeping
-ones).
+Tested end to end against MariaDB 10.11.19 and 11.8.9 (the host's version)
+before first use: the import applies cleanly on both and produces 29 tables
+(27 plus the two bookkeeping ones). Both versions normalise the
+`meetings.meeting_year` expression identically, so the caveat in the SQL
+file's header about differing normalisation did not bite.
+
+Credentials go in the shell's environment, never on the command line or in a
+committed file. A password typed at a PowerShell prompt is saved to
+PSReadLine's history file — if one leaks, rotate it in hPanel and update the
+site's `DB_PASSWORD` variable in the same sitting, because remote access to
+this database is open to `%`.
 
 **Alternative — phpMyAdmin.** Open it from hPanel → Databases → phpMyAdmin,
 select `u915282432_african_db`, confirm the default collation is
