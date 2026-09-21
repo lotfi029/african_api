@@ -58,9 +58,16 @@ Set it to a path that survives deploys:
 STORAGE_ROOT=/home/u915282432/domains/api.darafrica.org/storage/assets
 ```
 
-Create the directory once, over SSH or the hPanel File Manager, before the
-first upload. `HealthService` will `mkdir -p` it if it can, but it cannot
-choose the right location for you.
+The directory does not need to be created by hand:
+`HealthService.checkStorage()` calls `fs.mkdir(STORAGE_ROOT, { recursive: true })`
+and then write-tests it, so the first `GET /health/ready` after a deploy
+builds the whole path. What the app cannot do is choose the right location —
+that is what setting this variable is for.
+
+Deliberately outside `public_html`. Files are streamed by `FilesController`
+through `/files/:publicId`, never served directly by the web server, so
+putting the store under the document root would only add a way to fetch
+assets while bypassing the application.
 
 **Verify this before any real content is uploaded.** Recovering orphaned
 assets afterwards means matching `storage_key` values against old build
@@ -120,7 +127,28 @@ anything else. That is the cheap test, and it is reversible.
 This is also why CI pins Node 22 rather than 20: `undici`, pulled in by jsdom,
 calls `worker_threads.markAsUncloneable`, which does not exist before v22.10.0.
 
-### 1.7 Never ship `.env`
+### 1.7 `NODE_ENV=production` would otherwise break the build
+
+npm's `omit` config defaults to `dev` when `NODE_ENV` is `production`, and
+Hostinger passes the application's environment variables into the build. So
+setting `NODE_ENV=production` — which the app requires — made the build
+install 258 packages instead of 525 and fail with `sh: line 1: nest: command
+not found`, because `@nestjs/cli` is a devDependency.
+
+The repo's `.npmrc` sets `include=dev`, which overrides that default (and
+beats an explicit `--omit=dev`, since npm resolves `include` over `omit`).
+Do not delete it.
+
+hPanel's own build-failure analysis diagnoses this as "`@nestjs/cli` is
+missing from the project dependencies" and suggests moving it into
+`dependencies`. It is not missing, and moving it would be the wrong fix: the
+package is installed or not depending on `NODE_ENV`, and three earlier builds
+ran `nest build` from `devDependencies` without trouble. The same analysis
+blames Node v24.6.0; the `EBADENGINE` warnings are real (§1.6) but were
+present in the successful builds too, and hPanel only offers 18/20/22/24, so
+its suggestion of "24.15.0 or 26.0.0" is not a setting that exists.
+
+### 1.8 Never ship `.env`
 
 `@nestjs/config`'s `forRoot()` reads a `.env` from the working directory at
 import time and fills in any variable **not** already set in the environment.
@@ -202,6 +230,10 @@ The ones that bite:
 
 ### 3.1 Importing the schema
 
+**Status: done.** The schema was imported on 21 September 2026 against the
+host's MariaDB 11.8.9 — 29 tables, all checks passing. What follows is the
+procedure, kept for a rebuild or a second environment.
+
 The database itself already exists (`u915282432_african_db`, created in
 hPanel). What follows applies the schema and reference content to it.
 
@@ -231,9 +263,17 @@ Re-run the read-only half at any time:
 DB_HOST=... DB_USER=... DB_NAME=... DB_PASSWORD='...' npm run db:prod:verify
 ```
 
-Both were tested end to end against MariaDB 10.11 before being committed: the
-import applies cleanly and produces 29 tables (27 plus the two bookkeeping
-ones).
+Tested end to end against MariaDB 10.11.19 and 11.8.9 (the host's version)
+before first use: the import applies cleanly on both and produces 29 tables
+(27 plus the two bookkeeping ones). Both versions normalise the
+`meetings.meeting_year` expression identically, so the caveat in the SQL
+file's header about differing normalisation did not bite.
+
+Credentials go in the shell's environment, never on the command line or in a
+committed file. A password typed at a PowerShell prompt is saved to
+PSReadLine's history file — if one leaks, rotate it in hPanel and update the
+site's `DB_PASSWORD` variable in the same sitting, because remote access to
+this database is open to `%`.
 
 **Alternative — phpMyAdmin.** Open it from hPanel → Databases → phpMyAdmin,
 select `u915282432_african_db`, confirm the default collation is
