@@ -1,0 +1,13 @@
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: homeafrican
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+    ports: ["3307:3306"]
+    volumes: ["dbdata:/var/lib/mysql"]
+  mail:
+    image: mailhog/mailhog
+    ports: ["9025:8025", "1025:1025"]
+volumes: { dbdata: }

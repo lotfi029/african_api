@@ -1,0 +1,201 @@
+import { Controller, Get, Inject, Param, Query, Req, UseInterceptors } from '@nestjs/common';
+import { ApiQuery } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Public } from '../auth/decorators/public.decorator.js';
+import { verifyPreviewToken } from '../auth/preview-token.util.js';
+import { CacheInterceptor } from '../cache/cache.interceptor.js';
+import { CacheTags } from '../cache/cache-tags.decorator.js';
+import { CacheKeyParams } from '../cache/cache-key-params.decorator.js';
+import { MarkdownService } from '../common/markdown/markdown.service.js';
+import { ProblemException } from '../common/problem-details/problem.exception.js';
+import { ErrorCode } from '../common/problem-details/error-codes.js';
+import { readPageLimit, readString } from '../common/query/list-params.js';
+import type { RequestContext } from '../common/request-context.js';
+import { ENV } from '../config/env.tokens.js';
+import type { Env } from '../config/env.js';
+import { GovernanceBody } from '../database/entities/governance-body.entity.js';
+import { BodyMember } from '../database/entities/body-member.entity.js';
+import { Meeting } from '../database/entities/meeting.entity.js';
+import { MeetingAttachment } from '../database/entities/meeting-attachment.entity.js';
+import { DocCategory } from '../database/entities/doc-category.entity.js';
+import { Document } from '../database/entities/document.entity.js';
+import {
+  toPublicGovernanceBody,
+  toPublicBodyMember,
+  toPublicMeeting,
+  toPublicMeetingAttachment,
+  toPublicDocCategory,
+  toPublicDocument,
+} from './public-governance.js';
+
+const DEFAULT_LIMIT = 50;
+const MAX_LIMIT = 100;
+
+/**
+ * Public read side of governance-bodies/body-members/meetings/documents —
+ * all under one `/governance` prefix, one shared `governance` cache tag.
+ * B1-1: skips the global throttle, same reasoning as
+ * library-public.controller.ts.
+ *
+ * NFR-12 (7.6): `members`/`meetings`/`documents` now accept `?page=&limit=`
+ * (H1's offset clamp included), each bounded well under NFR-12's stated
+ * ceilings today. Deliberately additive, not a `{data,total,page,limit}`
+ * rewrap: `governance.component.ts` in `african_web` already consumes
+ * `{body, members}`/`{body, meetings}`/`{category, documents}` and is being
+ * fixed in a parallel session — renaming those keys now would break a
+ * contract someone else is actively building against. `total`/`page`/
+ * `limit` are added as sibling fields instead, so the existing shape still
+ * works untouched and the new fields are there for whenever the frontend
+ * adopts them.
+ */
+@Controller('governance')
+@SkipThrottle()
+export class GovernanceController {
+  constructor(
+    @InjectRepository(GovernanceBody) private readonly bodyRepo: Repository<GovernanceBody>,
+    @InjectRepository(BodyMember) private readonly memberRepo: Repository<BodyMember>,
+    @InjectRepository(Meeting) private readonly meetingRepo: Repository<Meeting>,
+    @InjectRepository(MeetingAttachment) private readonly attachmentRepo: Repository<MeetingAttachment>,
+    @InjectRepository(DocCategory) private readonly categoryRepo: Repository<DocCategory>,
+    @InjectRepository(Document) private readonly documentRepo: Repository<Document>,
+    private readonly markdown: MarkdownService,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  @ApiQuery({ name: 'page', required: false, type: String })
+  @ApiQuery({ name: 'limit', required: false, type: String })
+  @Public()
+  @Get('bodies/:slug/members')
+  @UseInterceptors(CacheInterceptor)
+  @CacheTags('governance')
+  @CacheKeyParams('page', 'limit')
+  async members(@Param('slug') slug: string, @Query() query: Record<string, unknown>, @Req() req: RequestContext) {
+    const body = await this.findPublishedBody(slug);
+    const { page, limit, offset, beyondMaxOffset } = readPageLimit(query, { defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT });
+    if (beyondMaxOffset) {
+      // 30-backend-finishing-prompt.md §2.3: don't cache an empty page.
+      req.skipCacheWrite = true;
+      // §2.5 (task 5): report the real (filtered) total rather than 0 —
+      // see audit.controller.ts's identical comment.
+      const total = await this.memberRepo.count({ where: { bodyId: body.id, isPublished: true } });
+      return { body: toPublicGovernanceBody(body), members: [], total, page, limit };
+    }
+    const [members, total] = await this.memberRepo.findAndCount({
+      where: { bodyId: body.id, isPublished: true },
+      order: { sortOrder: 'ASC' },
+      relations: { photoAsset: true },
+      skip: offset,
+      take: limit,
+    });
+    return { body: toPublicGovernanceBody(body), members: members.map(toPublicBodyMember), total, page, limit };
+  }
+
+  @ApiQuery({ name: 'page', required: false, type: String })
+  @ApiQuery({ name: 'limit', required: false, type: String })
+  @Public()
+  @Get('bodies/:slug/meetings')
+  @UseInterceptors(CacheInterceptor)
+  @CacheTags('governance')
+  @CacheKeyParams('page', 'limit')
+  async meetings(@Param('slug') slug: string, @Query() query: Record<string, unknown>, @Req() req: RequestContext) {
+    const body = await this.findPublishedBody(slug);
+    const { page, limit, offset, beyondMaxOffset } = readPageLimit(query, { defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT });
+    if (beyondMaxOffset) {
+      // 30-backend-finishing-prompt.md §2.3: don't cache an empty page.
+      req.skipCacheWrite = true;
+      // §2.5 (task 5): report the real (filtered) total rather than 0 —
+      // see audit.controller.ts's identical comment.
+      const total = await this.meetingRepo.count({ where: { bodyId: body.id, isPublished: true } });
+      return { body: toPublicGovernanceBody(body), meetings: [], total, page, limit };
+    }
+    const [meetings, total] = await this.meetingRepo.findAndCount({
+      where: { bodyId: body.id, isPublished: true },
+      order: { heldOn: 'DESC' },
+      skip: offset,
+      take: limit,
+    });
+    return { body: toPublicGovernanceBody(body), meetings: meetings.map(toPublicMeeting), total, page, limit };
+  }
+
+  @ApiQuery({ name: 'preview', required: false, type: String, description: 'FR-G-05: a token from GET /admin/preview-token, lets this show an unpublished row.' })
+  @Public()
+  @Get('meetings/:id')
+  @UseInterceptors(CacheInterceptor)
+  @CacheTags('governance')
+  // 30-backend-finishing-prompt.md §2.3: `preview` bypasses the cache
+  // entirely before this key is built — see news.controller.ts's bySlug.
+  @CacheKeyParams()
+  async meeting(@Param('id') id: string, @Query() query: Record<string, unknown>) {
+    // B0-3: `body` was joined but never read beyond the join itself — the
+    // frontend's Meeting type has no `body` field, so it's dropped along
+    // with the projection rather than fetched and discarded.
+    //
+    // 7.8/FR-G-05: fetched without the isPublished filter, same reasoning
+    // as news.controller.ts's bySlug — an unpublished row is a 404 unless
+    // `?preview=` carries a token minted for this exact (collection, id).
+    const meeting = await this.meetingRepo.findOne({
+      where: { id },
+      relations: { minutesAsset: true },
+    });
+    if (!meeting || !this.isMeetingVisible(meeting, query)) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Not found');
+
+    // D-08: Markdown rendered and sanitised on read.
+    meeting.resolutionsAr = meeting.resolutionsAr ? this.markdown.render(meeting.resolutionsAr) : null;
+    meeting.resolutionsEn = meeting.resolutionsEn ? this.markdown.render(meeting.resolutionsEn) : null;
+
+    const attachments = await this.attachmentRepo.find({
+      where: { meetingId: meeting.id },
+      order: { sortOrder: 'ASC' },
+      relations: { asset: true },
+    });
+
+    return { meeting: toPublicMeeting(meeting), attachments: attachments.map(toPublicMeetingAttachment) };
+  }
+
+  @ApiQuery({ name: 'page', required: false, type: String })
+  @ApiQuery({ name: 'limit', required: false, type: String })
+  @Public()
+  @Get('documents/:category')
+  @UseInterceptors(CacheInterceptor)
+  @CacheTags('governance')
+  @CacheKeyParams('page', 'limit')
+  async documents(@Param('category') categorySlug: string, @Query() query: Record<string, unknown>, @Req() req: RequestContext) {
+    const category = await this.categoryRepo.findOne({ where: { slug: categorySlug, isPublished: true } });
+    if (!category) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Not found');
+
+    const { page, limit, offset, beyondMaxOffset } = readPageLimit(query, { defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT });
+    if (beyondMaxOffset) {
+      // 30-backend-finishing-prompt.md §2.3: don't cache an empty page.
+      req.skipCacheWrite = true;
+      // §2.5 (task 5): report the real (filtered) total rather than 0 —
+      // see audit.controller.ts's identical comment.
+      const total = await this.documentRepo.count({ where: { categoryId: category.id, isPublished: true } });
+      return { category: toPublicDocCategory(category), documents: [], total, page, limit };
+    }
+
+    const [documents, total] = await this.documentRepo.findAndCount({
+      where: { categoryId: category.id, isPublished: true },
+      // by_year groups newest-first; by_order is the editor's own sequence.
+      order: category.layout === 'by_year' ? { year: 'DESC', sortOrder: 'ASC' } : { sortOrder: 'ASC' },
+      relations: { asset: true },
+      skip: offset,
+      take: limit,
+    });
+
+    return { category: toPublicDocCategory(category), documents: documents.map(toPublicDocument), total, page, limit };
+  }
+
+  private async findPublishedBody(slug: string): Promise<GovernanceBody> {
+    const body = await this.bodyRepo.findOne({ where: { slug, isPublished: true } });
+    if (!body) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Not found');
+    return body;
+  }
+
+  private isMeetingVisible(meeting: Meeting, query: Record<string, unknown>): boolean {
+    if (meeting.isPublished) return true;
+    const token = readString(query, 'preview');
+    return !!token && verifyPreviewToken(this.env.APP_ENCRYPTION_KEY, 'meetings', meeting.id, token);
+  }
+}
