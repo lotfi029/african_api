@@ -75,9 +75,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Node 22, not 20: jsdom 30 (loaded at module scope by
+      # markdown.service.ts), file-type 22 (media.service.ts) and undici 8
+      # all declare engines >=22, and undici reaches for
+      # worker_threads.markAsUncloneable, which only exists from v22.10.0.
+      # On Node 20 `npm ci` still installs — engines are advisory — and the
+      # break surfaces later as "markAsUncloneable is not a function" the
+      # first time anything imports jsdom: openapi:check here, and the API
+      # boot step right after it. Keep at or above package.json engines.
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - run: npm ci
