@@ -106,4 +106,15 @@ async function bootstrap() {
   await app.listen(env.PORT);
 }
 
-await bootstrap();
+// Not a top-level `await bootstrap()`: Hostinger's Node.js hosting runs the
+// app under LiteSpeed, whose /usr/local/lsws/fcgi-bin/lsnode.js `require()`s
+// this file. Node can require() an ESM graph, but not one containing a
+// top-level await — it throws ERR_REQUIRE_ASYNC_MODULE before a single line
+// of bootstrap() runs, and the only symptom is a 503 with that error in the
+// runtime log. Calling it and catching keeps the same crash-on-failure
+// behaviour (loadEnv already process.exit(1)s on a bad env) without putting
+// an await in the module graph. Do not 'simplify' this back.
+bootstrap().catch((err: unknown) => {
+  Logger.error(err instanceof Error ? (err.stack ?? err.message) : String(err), 'Bootstrap');
+  process.exit(1);
+});
