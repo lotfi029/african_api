@@ -131,4 +131,32 @@ export class RedactingJsonLogger extends ConsoleLogger {
       ...(logObject.stack !== undefined ? { stack: redact(logObject.stack) } : {}),
     };
   }
+
+  // Hostinger's runtime-log reader (hPanel and its API) skips any line that
+  // isn't JSON with a string `timestamp`, `level` and `message`, and its
+  // level filter matches the raw text (`ERROR`, `WARN`). Nest's defaults — a
+  // numeric epoch timestamp, lower-case `log`/`error`, and an object
+  // `message` left as an object — made every line of this API's log
+  // unreadable there. Done here rather than in getJsonLogObject because the
+  // base class pins that method's return type to Nest's own shape; the
+  // message is already redacted by the time it gets here.
+  protected override printAsJson(message: unknown, options: JsonLogOptions): void {
+    const logObject = this.getJsonLogObject(message, options);
+    const msg = logObject.message;
+    const line = JSON.stringify(
+      {
+        ...logObject,
+        level: logObject.level.toUpperCase(),
+        timestamp: new Date(logObject.timestamp).toISOString(),
+        message:
+          typeof msg === 'string'
+            ? msg
+            : msg instanceof Error
+              ? redactString(`${msg.name}: ${msg.message}`)
+              : JSON.stringify(msg, this.stringifyReplacer),
+      },
+      this.stringifyReplacer,
+    );
+    process[options.writeStreamType ?? 'stdout'].write(`${line}\n`);
+  }
 }
