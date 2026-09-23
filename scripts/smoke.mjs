@@ -1563,20 +1563,29 @@ test('M3/B2: NFR-11 structured JSON logging redacts header-shaped secrets, in st
   assert(jsonFormLine && !jsonFormLine.message.includes('jsonformvalue'), `JSON-quoted cookie value leaked: ${jsonFormLine?.message}`);
   assert(jsonFormLine.message.includes('[REDACTED]'), `JSON-form cookie line should show [REDACTED]: ${jsonFormLine.message}`);
 
-  const objectLine = lines.find((l) => l.level === 'error');
+  // Hostinger's log reader needs `message` to be a string, so an object
+  // message is JSON-encoded (after redaction) rather than nested.
+  const objectLine = lines.find((l) => l.level === 'ERROR');
   assert(objectLine, 'expected the object-message error line');
-  const raw = JSON.stringify(objectLine.message);
+  const raw = objectLine.message;
+  assert(typeof raw === 'string', `object message should be JSON-encoded into a string, got: ${typeof raw}`);
   assert(!raw.includes('objectform'), `object-form cookie leaked: ${raw}`);
   assert(!raw.includes('topsecret'), `object-form authorization token leaked: ${raw}`);
-  assert(objectLine.message.headers.cookie === '[REDACTED]', `expected headers.cookie to be redacted, got: ${objectLine.message.headers.cookie}`);
-  assert(objectLine.message.headers.authorization === '[REDACTED]', `expected headers.authorization to be redacted, got: ${objectLine.message.headers.authorization}`);
-  assert(objectLine.message.headers.accept === 'application/json', 'a non-sensitive nested key must survive untouched');
-  assert(objectLine.message.requestId === 'abc-123', 'a non-sensitive top-level key must survive untouched');
+  const parsed = JSON.parse(raw);
+  assert(parsed.headers.cookie === '[REDACTED]', `expected headers.cookie to be redacted, got: ${parsed.headers.cookie}`);
+  assert(parsed.headers.authorization === '[REDACTED]', `expected headers.authorization to be redacted, got: ${parsed.headers.authorization}`);
+  assert(parsed.headers.accept === 'application/json', 'a non-sensitive nested key must survive untouched');
+  assert(parsed.requestId === 'abc-123', 'a non-sensitive top-level key must survive untouched');
 
+  // The shape Hostinger's runtime-log reader accepts: every line JSON with
+  // a string ISO timestamp, an upper-case level and a string message.
   for (const line of lines) {
     for (const key of ['level', 'pid', 'timestamp', 'message']) {
       assert(key in line, `log line missing "${key}": ${JSON.stringify(line)}`);
     }
+    assert(typeof line.message === 'string', `message must be a string: ${JSON.stringify(line)}`);
+    assert(line.level === line.level.toUpperCase(), `level must be upper-case: ${line.level}`);
+    assert(!Number.isNaN(Date.parse(line.timestamp)) && typeof line.timestamp === 'string', `timestamp must be an ISO string: ${line.timestamp}`);
   }
 });
 
