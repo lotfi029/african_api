@@ -86,6 +86,8 @@ export interface PublicSiteSettings {
   taglineEn: string | null;
   ctaLabelAr: string | null;
   ctaLabelEn: string | null;
+  ctaUrlAr: string | null;
+  ctaUrlEn: string | null;
   videoTitleAr: string | null;
   videoTitleEn: string | null;
   /** the hero video: resolved exactly like a library item (FR-H-02) */
@@ -112,6 +114,8 @@ export function toPublicSiteSettings(settings: SiteSettings): PublicSiteSettings
     taglineEn: settings.taglineEn,
     ctaLabelAr: settings.ctaLabelAr,
     ctaLabelEn: settings.ctaLabelEn,
+    ctaUrlAr: settings.ctaUrlAr,
+    ctaUrlEn: settings.ctaUrlEn,
     videoTitleAr: settings.videoTitleAr,
     videoTitleEn: settings.videoTitleEn,
     introSourceUrl: settings.introSourceUrl,

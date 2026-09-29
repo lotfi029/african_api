@@ -38,6 +38,12 @@ export class SiteSettings {
   @Column({ name: 'cta_label_en', type: 'varchar', length: 120, nullable: true })
   ctaLabelEn: string | null;
 
+  @Column({ name: 'cta_url_ar', type: 'varchar', length: 500, nullable: true })
+  ctaUrlAr: string | null;
+
+  @Column({ name: 'cta_url_en', type: 'varchar', length: 500, nullable: true })
+  ctaUrlEn: string | null;
+
   @Column({ name: 'video_title_ar', type: 'varchar', length: 120, nullable: true })
   videoTitleAr: string | null;
 
