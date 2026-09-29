@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileTypeFromBuffer } from 'file-type';
 import { MediaAsset, type MediaAssetKind } from '../database/entities/media-asset.entity.js';
 import { MediaVariant } from '../database/entities/media-variant.entity.js';
-import { generateWebpVariants } from './image-pipeline.js';
+import { generateWebpVariants, sanitizeImageOriginal } from './image-pipeline.js';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
@@ -103,7 +103,21 @@ export class MediaService {
 
     const ext = detected!.ext;
     const storageKey = `${dir}/${publicId}.${ext}`;
-    await writeFile(path.join(this.env.STORAGE_ROOT, storageKey), buffer);
+
+    // What we store and serve as "the original". For images that is the
+    // re-encoded, EXIF-free, upright copy (sanitizeImageOriginal); the
+    // checksum above stays on the raw upload so re-uploading the same file
+    // still dedups. H4: the pixel-limit error can surface here first.
+    let stored = buffer;
+    if (kind === 'image') {
+      try {
+        stored = await sanitizeImageOriginal(buffer, ext);
+      } catch (err) {
+        this.rethrowPixelLimit(err);
+        throw err;
+      }
+    }
+    await writeFile(path.join(this.env.STORAGE_ROOT, storageKey), stored);
 
     let widthPx: number | null = null;
     let heightPx: number | null = null;
@@ -112,22 +126,12 @@ export class MediaService {
     if (kind === 'image') {
       let pipelineResult: Awaited<ReturnType<typeof generateWebpVariants>>;
       try {
-        pipelineResult = await generateWebpVariants(buffer);
+        pipelineResult = await generateWebpVariants(stored);
       } catch (err) {
-        // H4: sharp's own limitInputPixels guard (image-pipeline.ts) throws
-        // a plain Error with this exact message. Surfaced as a typed 422 —
-        // an editor scanning a poster at high DPI needs to know to
-        // downscale, not receive a generic 500. The original was already
-        // written to disk above; clean it up so a rejected upload doesn't
-        // orphan it.
-        if (err instanceof Error && err.message === 'Input image exceeds pixel limit') {
-          await this.deleteFile(storageKey);
-          throw new ProblemException(
-            422,
-            ErrorCode.VALIDATION_FAILED,
-            'Image is too large to process (over the 50-megapixel limit) — please downscale it and try again.',
-          );
-        }
+        // The original was already written to disk above; clean it up so a
+        // rejected upload doesn't orphan it.
+        if (this.isPixelLimitError(err)) await this.deleteFile(storageKey);
+        this.rethrowPixelLimit(err);
         throw err;
       }
 
@@ -152,7 +156,7 @@ export class MediaService {
         publicId,
         kind,
         mimeType: detected!.mime,
-        sizeBytes: buffer.length,
+        sizeBytes: stored.length,
         originalName,
         storageKey,
         checksumSha256: checksum,
@@ -173,6 +177,25 @@ export class MediaService {
     }
 
     return { asset, wasExisting: false };
+  }
+
+  private isPixelLimitError(err: unknown): boolean {
+    return err instanceof Error && err.message === 'Input image exceeds pixel limit';
+  }
+
+  /**
+   * H4: sharp's own limitInputPixels guard (image-pipeline.ts) throws a plain
+   * Error with this exact message. Surfaced as a typed 422 — an editor
+   * scanning a poster at high DPI needs to know to downscale, not receive a
+   * generic 500. Returns normally for any other error so the caller rethrows it.
+   */
+  private rethrowPixelLimit(err: unknown): void {
+    if (!this.isPixelLimitError(err)) return;
+    throw new ProblemException(
+      422,
+      ErrorCode.VALIDATION_FAILED,
+      'Image is too large to process (over the 50-megapixel limit) — please downscale it and try again.',
+    );
   }
 
   async findByPublicId(publicId: string): Promise<MediaAsset | null> {

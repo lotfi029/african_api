@@ -65,13 +65,20 @@ export const MAX_INPUT_PIXELS = 50_000_000;
 export async function generateWebpVariants(original: Buffer): Promise<ImagePipelineResult> {
   const img = sharp(original, { limitInputPixels: MAX_INPUT_PIXELS, pages: 1 });
   const meta = await img.metadata();
-  const width = meta.width ?? 0;
-  const height = meta.height ?? 0;
+  // EXIF orientation 5-8 means the stored pixels are rotated a quarter turn
+  // from how the photo is meant to be seen; `.rotate()` below applies it, so
+  // the reported dimensions must swap with it. (Uploads are already oriented
+  // by sanitizeImageOriginal, making this a no-op there — it matters for the
+  // seed tool, which feeds raw downloads straight in.)
+  const quarterTurn = (meta.orientation ?? 1) >= 5;
+  const width = (quarterTurn ? meta.height : meta.width) ?? 0;
+  const height = (quarterTurn ? meta.width : meta.height) ?? 0;
 
   const variants: ImageVariant[] = [];
   for (const spec of VARIANT_SPECS) {
     const { data, info } = await img
       .clone()
+      .rotate()
       .resize({ width: spec.width, withoutEnlargement: true })
       .webp()
       .toBuffer({ resolveWithObject: true });
@@ -79,4 +86,36 @@ export async function generateWebpVariants(original: Buffer): Promise<ImagePipel
   }
 
   return { width, height, variants };
+}
+
+/**
+ * The bytes worth keeping as the "original" for an uploaded image.
+ *
+ * A phone photo carries EXIF — GPS position, device, timestamps — and
+ * /files/:publicId serves the stored original to anyone once its post is
+ * published, so it would leak the photographer's (or a beneficiary's)
+ * location. It also carries an orientation flag that the resized WebP
+ * variants ignored, leaving portrait photos sideways. Re-encoding through
+ * sharp with `.rotate()` bakes the orientation into the pixels, and sharp
+ * writes no metadata unless asked to, so EXIF/XMP/ICC are all dropped.
+ *
+ * The container format is preserved (jpeg stays jpeg, …) because the stored
+ * MIME type, extension and the public `/files` URL all key off it. Throws
+ * sharp's "Input image exceeds pixel limit" for oversize input, same as
+ * generateWebpVariants.
+ */
+export async function sanitizeImageOriginal(original: Buffer, ext: string): Promise<Buffer> {
+  const img = sharp(original, { limitInputPixels: MAX_INPUT_PIXELS, pages: 1 }).rotate();
+  switch (ext) {
+    case 'jpg':
+      return img.jpeg({ quality: 90 }).toBuffer();
+    case 'png':
+      return img.png().toBuffer();
+    case 'webp':
+      return img.webp({ quality: 90 }).toBuffer();
+    case 'avif':
+      return img.avif({ quality: 60 }).toBuffer();
+    default:
+      throw new Error(`sanitizeImageOriginal: unsupported image type ${ext}`);
+  }
 }
