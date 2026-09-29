@@ -15,6 +15,8 @@ import { LibraryItem, type LibraryItemType } from '../database/entities/library-
 import { Document } from '../database/entities/document.entity.js';
 import { Meeting } from '../database/entities/meeting.entity.js';
 import { BodyMember } from '../database/entities/body-member.entity.js';
+import { BeneficiaryPost } from '../database/entities/beneficiary-post.entity.js';
+import { BeneficiaryCardsService } from '../beneficiaries/beneficiary-cards.service.js';
 import { toPublicPost } from '../news/public-post.js';
 import { toPublicLibraryItem } from '../library/public-library-item.js';
 import {
@@ -32,6 +34,7 @@ const ABOUT_KINDS: AboutItemKind[] = ['goal', 'mission', 'value', 'feature'];
 const LIBRARY_TYPES: LibraryItemType[] = ['audio', 'video', 'podcast', 'image'];
 const NEWS_LATEST = 3;
 const LIBRARY_LATEST = 3;
+const BENEFICIARIES_LATEST = 3;
 /**
  * 30-backend-finishing-prompt.md §2.5 (task 5): these six slugs are a
  * *frontend* contract, not a database one — `governance_bodies` and
@@ -66,6 +69,8 @@ export class HomeService {
     @InjectRepository(Document) private readonly documentRepo: Repository<Document>,
     @InjectRepository(Meeting) private readonly meetingRepo: Repository<Meeting>,
     @InjectRepository(BodyMember) private readonly bodyMemberRepo: Repository<BodyMember>,
+    @InjectRepository(BeneficiaryPost) private readonly beneficiaryRepo: Repository<BeneficiaryPost>,
+    private readonly beneficiaryCards: BeneficiaryCardsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -83,6 +88,22 @@ export class HomeService {
    * trade worth making for tables this small. Flagging the count rather
    * than forcing it to fit.
    */
+  /**
+   * The 3 newest featured posts; when none is featured, the 3 newest posts,
+   * so the teaser is never empty just because nobody starred anything.
+   */
+  private async loadLatestBeneficiaries() {
+    const find = (featuredOnly: boolean) =>
+      this.beneficiaryRepo.find({
+        where: featuredOnly ? { isPublished: true, isFeatured: true } : { isPublished: true },
+        order: { publishedOn: 'DESC', id: 'DESC' },
+        take: BENEFICIARIES_LATEST,
+        relations: { coverAsset: true },
+      });
+    const featured = await find(true);
+    return this.beneficiaryCards.cards(featured.length > 0 ? featured : await find(false));
+  }
+
   async getHome() {
     const [
       settings,
@@ -99,6 +120,7 @@ export class HomeService {
       documentCountRows,
       memberCountRows,
       meetingCountRows,
+      latestBeneficiaries,
     ] = await Promise.all([
       this.settingsRepo.findOne({ where: { id: '1' } }),
       this.statsRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
@@ -161,6 +183,7 @@ export class HomeService {
         .andWhere('b.isPublished = true')
         .groupBy('b.slug')
         .getRawMany<{ slug: string; count: string }>(),
+      this.loadLatestBeneficiaries(),
     ]);
 
     const publicAboutItems = aboutItems.map(toPublicAboutItem);
@@ -203,6 +226,10 @@ export class HomeService {
       // storageKey/checksumSha256/uploadedBy/originalName never reach this
       // anonymous, cached route.
       news: latestNews.map(toPublicPost),
+      // docs/41 §3.8: the home teaser rides on this payload so it costs the
+      // SSR server no extra round trip. Purged by every beneficiary write
+      // (the `home` tag).
+      beneficiaries: { latest: latestBeneficiaries },
       products: products.map(toPublicProduct),
       partners: partners.map(toPublicPartner),
       channels: channels.map(toPublicChannel),

@@ -20,8 +20,8 @@ import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
  */
 const PREVIEW_TOKEN_INFO = 'homeafrican-preview-v1';
 
-/** Table names — also the CRUD kernel's `entityType`/audit `entity_type` for these three (crud.factory.ts:225). */
-export type PreviewCollection = 'posts' | 'library_items' | 'meetings';
+/** Table names — also the CRUD kernel's `entityType`/audit `entity_type` for these (crud.factory.ts:225). */
+export type PreviewCollection = 'posts' | 'library_items' | 'meetings' | 'beneficiary_posts';
 
 export const PREVIEW_TOKEN_TTL_SECONDS = 15 * 60;
 

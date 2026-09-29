@@ -86,7 +86,7 @@ export class MediaController {
   @Patch(':id')
   async setAltText(@Param('id') id: string, @Body() dto: SetAltTextDto, @Req() req: RequestContext) {
     const asset = await this.mediaService.setAltText(id, dto.altAr, dto.altEn ?? null);
-    for (const tag of ['home', 'news', 'governance', 'library']) this.cache.purgeTag(tag);
+    for (const tag of ['home', 'news', 'governance', 'library', 'beneficiaries']) this.cache.purgeTag(tag);
     req.auditContext = {
       action: 'update',
       entityType: 'media_assets',

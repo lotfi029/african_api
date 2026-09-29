@@ -43,4 +43,25 @@ export class MarkdownService {
     const rawHtml = marked.parse(markdown, { async: false, gfm: true }) as string;
     return purifier.sanitize(rawHtml, { ALLOWED_TAGS, ALLOWED_ATTR });
   }
+
+  /**
+   * Plain text for a card excerpt: Markdown → HTML → every tag dropped, text
+   * kept, cut at a word boundary near `max` characters with an ellipsis.
+   * Reads `textContent` off a sanitised fragment rather than taking the
+   * sanitiser's string output, because the string form keeps entities — an
+   * `&` in the body would come back as `&amp;` and be shown literally.
+   */
+  toPlainText(markdown: string | null | undefined, max: number): string {
+    if (!markdown) return '';
+    const html = (marked.parse(markdown, { async: false, gfm: true }) as string).replace(
+      /<\/(?:p|li|h[1-6]|blockquote|pre|div|tr)>|<br\s*\/?>/gi,
+      ' ',
+    );
+    const fragment = purifier.sanitize(html, { ALLOWED_TAGS: [], ALLOWED_ATTR: [], RETURN_DOM_FRAGMENT: true });
+    const text = (fragment.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (text.length <= max) return text;
+    const cut = text.slice(0, max);
+    const lastSpace = cut.lastIndexOf(' ');
+    return `${(lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+  }
 }

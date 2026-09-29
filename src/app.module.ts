@@ -32,6 +32,7 @@ import { SiteSettingsModule } from './site-settings/site-settings.module.js';
 import { HomeModule } from './home/home.module.js';
 import { GovernanceModule } from './governance/governance.module.js';
 import { NewsModule } from './news/news.module.js';
+import { BeneficiariesModule } from './beneficiaries/beneficiaries.module.js';
 import { ContactModule } from './contact/contact.module.js';
 import { SubmissionsModule } from './submissions/submissions.module.js';
 import { DonationsModule } from './donations/donations.module.js';
@@ -74,6 +75,7 @@ import { PreviewModule } from './preview/preview.module.js';
     HomeModule,
     GovernanceModule,
     NewsModule,
+    BeneficiariesModule,
     ContactModule,
     SubmissionsModule,
     DonationsModule,
