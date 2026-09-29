@@ -1810,7 +1810,7 @@ test('docs/41 §3: a beneficiary post — drafts are hidden, attachments are gat
     assert(a2.body.sortOrder === a1.body.sortOrder + 1, 'attachments must append in order');
 
     const dup = await api('POST', att, { body: { assetId: img.id } });
-    assert(dup.status === 409, `attaching the same file twice must 409, got ${dup.status}`);
+    assert(dup.status === 409 && dup.body.code === 'ATTACHMENT_EXISTS', `attaching the same file twice must 409 ATTACHMENT_EXISTS, got ${dup.status}: ${JSON.stringify(dup.body)}`);
     const missing = await api('POST', att, { body: { assetId: '999999999' } });
     assert(missing.status === 404, `attaching a file that does not exist must 404 (not 500), got ${missing.status}`);
     const noAlt = await uploadTinyPng();
@@ -1912,9 +1912,18 @@ test('docs/41 §3.5: a post needs text or an attachment before publishing; bad r
     assert(res.status === 409, `publishing through update must be blocked too, got ${res.status}`);
 
     const img = await uploadAltImage();
-    await api('POST', `/admin/beneficiaries/${empty.id}/attachments`, { body: { assetId: img.id } });
+    const only = await api('POST', `/admin/beneficiaries/${empty.id}/attachments`, { body: { assetId: img.id } });
     res = await api('PATCH', `/admin/beneficiaries/${empty.id}/publish`, { body: { isPublished: true } });
     assert(res.status === 200, `an attachment alone must be enough to publish, got ${res.status}`);
+
+    // Seen from the other side: detaching that only attachment would leave a
+    // live, empty page — refused while published, allowed once unpublished.
+    res = await api('DELETE', `/admin/beneficiaries/${empty.id}/attachments/${only.body.id}`);
+    assert(res.status === 409 && res.body.code === 'PUBLISH_BLOCKED' && res.body.field === 'attachments',
+      `detaching the last attachment of a text-less published post must be blocked, got ${res.status}: ${JSON.stringify(res.body)}`);
+    await api('PATCH', `/admin/beneficiaries/${empty.id}/publish`, { body: { isPublished: false } });
+    res = await api('DELETE', `/admin/beneficiaries/${empty.id}/attachments/${only.body.id}`);
+    assert(res.status === 200, `detaching from an unpublished post must work, got ${res.status}`);
   } finally {
     await api('DELETE', `/admin/beneficiaries/${empty.id}`);
   }
@@ -1934,8 +1943,13 @@ test('docs/41 §3.5: a post needs text or an attachment before publishing; bad r
   res = await api('POST', '/admin/beneficiaries', { body: { titleAr: 'x', personNameAr: 'y', bodyAr: 'z', publishedOn: '2026-05-01', coverAssetId: '999999999' } });
   assert(res.status === 404, `a missing cover must be a 404, got ${res.status}`);
 
-  const post = await createBeneficiary();
+  // Admin search covers the body: most posts have no stored excerpt.
+  const token = `bodyonly${Date.now()}`;
+  const post = await createBeneficiary({ bodyAr: `نص يحتوي ${token} فقط` });
   try {
+    const found = await api('GET', `/admin/beneficiaries?q=${token}`);
+    assert(found.status === 200 && found.body.data.some((p) => p.id === post.id), `admin search must find a word that is only in the body, got ${JSON.stringify(found.body?.data?.map((p) => p.id))}`);
+
     for (const bad of ['slugs', 'Has Spaces', 'UPPER']) {
       const r = await api('PATCH', `/admin/beneficiaries/${post.id}`, { body: { slug: bad } });
       assert(r.status === 400, `slug "${bad}" must be rejected, got ${r.status}`);
@@ -1955,7 +1969,7 @@ test('docs/41 §3.5: at most 20 attachments per post', async () => {
     }
     const extra = await uploadAltImage();
     const over = await api('POST', `/admin/beneficiaries/${post.id}/attachments`, { body: { assetId: extra.id } });
-    assert(over.status === 409, `the 21st attachment must 409, got ${over.status}`);
+    assert(over.status === 409 && over.body.code === 'ATTACHMENT_LIMIT', `the 21st attachment must 409 ATTACHMENT_LIMIT, got ${over.status}: ${JSON.stringify(over.body)}`);
   } finally {
     await api('DELETE', `/admin/beneficiaries/${post.id}`);
   }
@@ -1988,7 +2002,20 @@ test('docs/41 §3.7/§3.8: same-day posts page and link without skips; renaming 
       return rows[0]?.to_path;
     });
     assert(redirect === `/beneficiaries/${renamed}`, `expected a redirect to the new slug, got ${redirect}`);
-    await withDb((conn) => conn.query('DELETE FROM redirects WHERE from_path = ?', [`/beneficiaries/${newer.slug}`]));
+
+    // A second rename repoints the first redirect (A→B becomes A→C). The
+    // public resolve route caches A→B; the rename must purge that answer.
+    const resolveOld = () => fetch(`${BASE}/redirects/resolve?path=${encodeURIComponent(`/beneficiaries/${newer.slug}`)}`).then((r) => r.json());
+    const cached = await resolveOld();
+    assert(cached.toPath === `/beneficiaries/${renamed}`, `resolve should answer the first rename, got ${JSON.stringify(cached)}`);
+    const renamedAgain = `${renamed}-again`;
+    const patch2 = await api('PATCH', `/admin/beneficiaries/${newer.id}`, { body: { slug: renamedAgain } });
+    assert(patch2.status === 200, `second slug rename failed: ${patch2.status}`);
+    const fresh = await resolveOld();
+    assert(fresh.toPath === `/beneficiaries/${renamedAgain}`, `a cached redirect must follow a later rename, got ${JSON.stringify(fresh)}`);
+    await withDb((conn) =>
+      conn.query('DELETE FROM redirects WHERE from_path IN (?, ?)', [`/beneficiaries/${newer.slug}`, `/beneficiaries/${renamed}`]),
+    );
 
     // /home carries the teaser, and an attachment on a non-featured post changes it.
     const home1 = await fetch(`${BASE}/home`).then((r) => r.json());

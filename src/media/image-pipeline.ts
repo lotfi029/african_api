@@ -100,7 +100,13 @@ export async function generateWebpVariants(original: Buffer): Promise<ImagePipel
  * writes no metadata unless asked to, so EXIF/XMP/ICC are all dropped.
  *
  * The container format is preserved (jpeg stays jpeg, …) because the stored
- * MIME type, extension and the public `/files` URL all key off it. Throws
+ * MIME type, extension and the public `/files` URL all key off it.
+ *
+ * Known trade-offs of re-encoding: an already well-compressed PNG can come
+ * out slightly larger, and an animated WebP/AVIF keeps only its first frame
+ * (`pages: 1`) — neither matters for the photos and scans this is for.
+ *
+ * Throws
  * sharp's "Input image exceeds pixel limit" for oversize input, same as
  * generateWebpVariants.
  */

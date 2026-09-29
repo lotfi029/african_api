@@ -9,6 +9,7 @@ import { ProblemException } from '../common/problem-details/problem.exception.js
 import { ErrorCode } from '../common/problem-details/error-codes.js';
 import { generateUniqueSlug } from '../common/text/slugify.js';
 import type { RequestContext } from '../common/request-context.js';
+import { isBlank, publishBlocked } from './publish-rule.js';
 import {
   CreateBeneficiaryPostDto,
   UpdateBeneficiaryPostDto,
@@ -24,7 +25,9 @@ const BaseBeneficiariesController = CrudController<BeneficiaryPost>({
   createDto: createBeneficiaryPostSchema,
   updateDto: updateBeneficiaryPostSchema,
   publishable: true, // newest first by published_on on the public side; not sortable
-  searchable: ['titleAr', 'titleEn', 'personNameAr', 'personNameEn', 'excerptAr'],
+  // `bodyAr` too: most excerpts are left empty and only derived when a page
+  // is served, so a search over the stored excerpt alone would miss them.
+  searchable: ['titleAr', 'titleEn', 'personNameAr', 'personNameEn', 'excerptAr', 'bodyAr'],
   // `'beneficiaries'` is the tag the public routes are served under; `'home'`
   // because /home carries a teaser of the latest posts.
   extraPurgeTags: ['beneficiaries', 'home'],
@@ -117,12 +120,4 @@ export class BeneficiariesAdminController extends BaseBeneficiariesController {
       }
     }
   }
-}
-
-function isBlank(text: string | null | undefined): boolean {
-  return !text || text.trim().length === 0;
-}
-
-function publishBlocked(): ProblemException {
-  return new ProblemException(409, ErrorCode.PUBLISH_BLOCKED, 'Add text or at least one attachment before publishing', { field: 'bodyAr' });
 }

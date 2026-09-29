@@ -104,7 +104,9 @@ deploying the API that needs it: the new API selects the new columns, so
 started first it fails every `/home` request with "Unknown column". The
 migrations only add things, so the API already running keeps working in the
 meantime. A bundle is not re-runnable — its header says how to resume after a
-failure part-way.
+failure part-way. Every future bundle carries the same header block: read-only
+queries that show what is already applied, and which section to start from for
+each outcome.
 
 Remote MySQL is enabled on this database, so the import can also be run from a
 developer machine — see §3.1. That is the better route: phpMyAdmin reports a

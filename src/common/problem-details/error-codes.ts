@@ -13,6 +13,10 @@ export const ErrorCode = {
   LAST_ADMIN: 'LAST_ADMIN',
   SLUG_TAKEN: 'SLUG_TAKEN',
   PUBLISH_BLOCKED: 'PUBLISH_BLOCKED',
+  /** docs/41: the file is already attached to this beneficiary post. */
+  ATTACHMENT_EXISTS: 'ATTACHMENT_EXISTS',
+  /** docs/41: the beneficiary post already has the maximum number of attachments. */
+  ATTACHMENT_LIMIT: 'ATTACHMENT_LIMIT',
   RATE_LIMITED: 'RATE_LIMITED',
   UNSUPPORTED_PROVIDER: 'UNSUPPORTED_PROVIDER',
   SOURCE_TYPE_MISMATCH: 'SOURCE_TYPE_MISMATCH',
