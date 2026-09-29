@@ -51,7 +51,9 @@ const BaseLibraryItemsController = CrudController<LibraryItem>({
   // invisible on the public site for a full CACHE_TTL_SECONDS and up to 10x
   // that behind a CDN's stale-while-revalidate. CacheTagAssertion now refuses
   // to boot if this is dropped again.
-  extraPurgeTags: ['home', 'library'],
+  // `'languages'`: GET /languages carries per-language library counts
+  // (docs/41 §2), which change whenever an item is (un)published.
+  extraPurgeTags: ['home', 'library', 'languages'],
   label: (i) => i.titleAr,
   // I-7: matches library-public.controller.ts's `GET library/items/:slug`.
   redirectFrom: (i) => (i.slug ? `/library/items/${i.slug}` : null),

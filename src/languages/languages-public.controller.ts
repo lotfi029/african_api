@@ -7,7 +7,9 @@ import { CacheInterceptor } from '../cache/cache.interceptor.js';
 import { CacheTags } from '../cache/cache-tags.decorator.js';
 import { CacheKeyParams } from '../cache/cache-key-params.decorator.js';
 import { Language } from '../database/entities/language.entity.js';
+import { LibraryItem } from '../database/entities/library-item.entity.js';
 import { toPublicLanguage, type PublicLanguage } from '../home/public-home.js';
+import { loadLibraryCounts } from './library-counts.js';
 
 /**
  * The language gateway list (`?p=...` in the prototype) — read side of
@@ -29,7 +31,10 @@ import { toPublicLanguage, type PublicLanguage } from '../home/public-home.js';
 @Controller('languages')
 @SkipThrottle()
 export class LanguagesPublicController {
-  constructor(@InjectRepository(Language) private readonly repo: Repository<Language>) {}
+  constructor(
+    @InjectRepository(Language) private readonly repo: Repository<Language>,
+    @InjectRepository(LibraryItem) private readonly libraryRepo: Repository<LibraryItem>,
+  ) {}
 
   @Public()
   @Get()
@@ -41,7 +46,13 @@ export class LanguagesPublicController {
     // 5.5: was the only public route besides parts of /home to return raw
     // entities — isPublished/createdAt/updatedAt reached anonymous
     // visitors for no reason.
-    const languages = await this.repo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } });
-    return languages.map(toPublicLanguage);
+    // docs/41 §2: `libraryCounts` is additive — the route still returns a bare
+    // array, so the existing call sites keep working. Purged by library
+    // writes through the `languages` tag.
+    const [languages, counts] = await Promise.all([
+      this.repo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
+      loadLibraryCounts(this.libraryRepo),
+    ]);
+    return languages.map((l) => toPublicLanguage(l, counts.get(l.code)));
   }
 }

@@ -6,6 +6,7 @@ import type { AboutItem, AboutItemKind } from '../database/entities/about-item.e
 import type { Channel, ChannelType } from '../database/entities/channel.entity.js';
 import type { Language, LanguageDirection } from '../database/entities/language.entity.js';
 import type { ProviderSourceType } from '../database/entities/library-item.entity.js';
+import { EMPTY_LIBRARY_COUNTS, type LibraryCounts } from '../languages/library-counts.js';
 import { toPublicAsset, type PublicMediaAsset } from '../media/public-media-asset.js';
 
 // B0-3: `products` and `partners` have no public controller of their own —
@@ -209,9 +210,11 @@ export interface PublicLanguage {
   direction: LanguageDirection;
   url: string | null;
   sortOrder: number;
+  /** docs/41 §2: published library items in this language, per type */
+  libraryCounts: LibraryCounts;
 }
 
-export function toPublicLanguage(language: Language): PublicLanguage {
+export function toPublicLanguage(language: Language, libraryCounts?: LibraryCounts): PublicLanguage {
   return {
     id: language.id,
     code: language.code,
@@ -221,5 +224,6 @@ export function toPublicLanguage(language: Language): PublicLanguage {
     direction: language.direction,
     url: language.url,
     sortOrder: language.sortOrder,
+    libraryCounts: libraryCounts ?? { ...EMPTY_LIBRARY_COUNTS },
   };
 }

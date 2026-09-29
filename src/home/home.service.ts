@@ -26,6 +26,7 @@ import {
   toPublicChannel,
   toPublicLanguage,
 } from './public-home.js';
+import { loadLibraryCounts } from '../languages/library-counts.js';
 
 const ABOUT_KINDS: AboutItemKind[] = ['goal', 'mission', 'value', 'feature'];
 const LIBRARY_TYPES: LibraryItemType[] = ['audio', 'video', 'podcast', 'image'];
@@ -92,6 +93,7 @@ export class HomeService {
       partners,
       channels,
       languages,
+      languageLibraryCounts,
       libraryCountRows,
       libraryLatest,
       documentCountRows,
@@ -106,6 +108,8 @@ export class HomeService {
       this.partnersRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' }, relations: { logoAsset: true } }),
       this.channelsRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
       this.languagesRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
+      // docs/41 §2: the home page's language strip reads its languages from here.
+      loadLibraryCounts(this.libraryRepo),
       this.libraryRepo
         .createQueryBuilder('i')
         .select('i.type', 'type')
@@ -202,7 +206,7 @@ export class HomeService {
       products: products.map(toPublicProduct),
       partners: partners.map(toPublicPartner),
       channels: channels.map(toPublicChannel),
-      languages: languages.map(toPublicLanguage),
+      languages: languages.map((l) => toPublicLanguage(l, languageLibraryCounts.get(l.code))),
       library: {
         counts: libraryCounts,
         latest: libraryLatest.map(toPublicLibraryItem),
