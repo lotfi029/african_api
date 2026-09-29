@@ -442,10 +442,11 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
         // Repointing any existing row whose to_path was the old path makes
         // A→C direct the moment B→C is created.
         await manager.query('UPDATE redirects SET to_path = ? WHERE to_path = ?', [toPath, fromPath]);
-        // `VALUES()` in ON DUPLICATE KEY UPDATE is deprecated as of MySQL
-        // 8.0.20; this is the row-alias form it was replaced with.
+        // `VALUES(col)` is deprecated on MySQL 8.0.20+ but still works there,
+        // and it is the only form MariaDB (Hostinger, 10.11) understands — the
+        // `AS new` row alias is MySQL 8.0.19+ only and 500s on MariaDB.
         await manager.query(
-          'INSERT INTO redirects (from_path, to_path) VALUES (?, ?) AS new ON DUPLICATE KEY UPDATE to_path = new.to_path',
+          'INSERT INTO redirects (from_path, to_path) VALUES (?, ?) ON DUPLICATE KEY UPDATE to_path = VALUES(to_path)',
           [fromPath, toPath],
         );
         return saved;
