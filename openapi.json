@@ -943,6 +943,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "inline",
+            "required": false,
+            "in": "query",
+            "description": "Pass 1 to open a PDF in the browser instead of downloading it. Ignored for images.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4498,6 +4507,481 @@
         ]
       }
     },
+    "/admin/beneficiaries": {
+      "post": {
+        "operationId": "BeneficiariesAdminController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBeneficiaryPostDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BeneficiariesAdmin"
+        ]
+      },
+      "get": {
+        "operationId": "BeneficiariesAdminController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "published",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BeneficiariesAdmin"
+        ]
+      }
+    },
+    "/admin/beneficiaries/{id}": {
+      "patch": {
+        "operationId": "BeneficiariesAdminController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBeneficiaryPostDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BeneficiariesAdmin"
+        ]
+      },
+      "get": {
+        "operationId": "BeneficiariesAdminController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BeneficiariesAdmin"
+        ]
+      },
+      "delete": {
+        "operationId": "BeneficiariesAdminController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BeneficiariesAdmin"
+        ]
+      }
+    },
+    "/admin/beneficiaries/{id}/publish": {
+      "patch": {
+        "operationId": "BeneficiariesAdminController_publish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishBeneficiaryPostDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BeneficiariesAdmin"
+        ]
+      }
+    },
+    "/admin/beneficiaries/{postId}/attachments": {
+      "get": {
+        "operationId": "BeneficiaryAttachmentsController_list",
+        "parameters": [
+          {
+            "name": "postId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BeneficiaryAttachments"
+        ]
+      },
+      "post": {
+        "operationId": "BeneficiaryAttachmentsController_create",
+        "parameters": [
+          {
+            "name": "postId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBeneficiaryAttachmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BeneficiaryAttachments"
+        ]
+      }
+    },
+    "/admin/beneficiaries/{postId}/attachments/reorder": {
+      "post": {
+        "operationId": "BeneficiaryAttachmentsController_reorder",
+        "parameters": [
+          {
+            "name": "postId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderBeneficiaryAttachmentsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BeneficiaryAttachments"
+        ]
+      }
+    },
+    "/admin/beneficiaries/{postId}/attachments/{id}": {
+      "patch": {
+        "operationId": "BeneficiaryAttachmentsController_update",
+        "parameters": [
+          {
+            "name": "postId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBeneficiaryAttachmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BeneficiaryAttachments"
+        ]
+      },
+      "delete": {
+        "operationId": "BeneficiaryAttachmentsController_remove",
+        "parameters": [
+          {
+            "name": "postId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BeneficiaryAttachments"
+        ]
+      }
+    },
+    "/beneficiaries": {
+      "get": {
+        "operationId": "BeneficiariesPublicController_list",
+        "parameters": [
+          {
+            "name": "itemLang",
+            "required": false,
+            "in": "query",
+            "description": "Only posts linked to this language code (ha/am/sw/…) — not the UI locale.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "BeneficiariesPublic"
+        ]
+      }
+    },
+    "/beneficiaries/slugs": {
+      "get": {
+        "operationId": "BeneficiariesPublicController_slugs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "BeneficiariesPublic"
+        ]
+      }
+    },
+    "/beneficiaries/{slug}": {
+      "get": {
+        "operationId": "BeneficiariesPublicController_bySlug",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "preview",
+            "required": false,
+            "in": "query",
+            "description": "FR-G-05: a token from GET /admin/preview-token, lets this show an unpublished row.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "BeneficiariesPublic"
+        ]
+      }
+    },
     "/governance/bodies/{slug}/members": {
       "get": {
         "operationId": "GovernanceController_members",
@@ -4929,7 +5413,8 @@
               "enum": [
                 "posts",
                 "library_items",
-                "meetings"
+                "meetings",
+                "beneficiary_posts"
               ],
               "type": "string"
             }
@@ -7265,6 +7750,20 @@
             "maxLength": 120,
             "nullable": true
           },
+          "ctaUrlAr": {
+            "type": "string",
+            "maxLength": 500,
+            "format": "starts_with",
+            "pattern": "^https:\\/\\/.*",
+            "nullable": true
+          },
+          "ctaUrlEn": {
+            "type": "string",
+            "maxLength": 500,
+            "format": "starts_with",
+            "pattern": "^https:\\/\\/.*",
+            "nullable": true
+          },
           "videoTitleAr": {
             "type": "string",
             "maxLength": 120,
@@ -7296,6 +7795,311 @@
           },
           "gateLedeEn": {
             "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateBeneficiaryPostDto": {
+        "type": "object",
+        "properties": {
+          "titleAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191
+          },
+          "titleEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "excerptAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "excerptEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "bodyAr": {
+            "type": "string",
+            "maxLength": 100000,
+            "nullable": true
+          },
+          "bodyEn": {
+            "type": "string",
+            "maxLength": 100000,
+            "nullable": true
+          },
+          "personNameAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191
+          },
+          "personNameEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "personRoleAr": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "personRoleEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "countryAr": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "countryEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "programmeAr": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "programmeEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "rating": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "nullable": true
+          },
+          "languageCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5,
+            "nullable": true
+          },
+          "coverAssetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "publishedOn": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "isPublished": {
+            "type": "boolean"
+          },
+          "isFeatured": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "titleAr",
+          "personNameAr",
+          "publishedOn"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateBeneficiaryPostDto": {
+        "type": "object",
+        "properties": {
+          "titleAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191
+          },
+          "titleEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "excerptAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "excerptEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "bodyAr": {
+            "type": "string",
+            "maxLength": 100000,
+            "nullable": true
+          },
+          "bodyEn": {
+            "type": "string",
+            "maxLength": 100000,
+            "nullable": true
+          },
+          "personNameAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191
+          },
+          "personNameEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "personRoleAr": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "personRoleEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "countryAr": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "countryEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "programmeAr": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "programmeEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "rating": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "nullable": true
+          },
+          "languageCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5,
+            "nullable": true
+          },
+          "coverAssetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "publishedOn": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "isPublished": {
+            "type": "boolean"
+          },
+          "isFeatured": {
+            "type": "boolean"
+          },
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PublishBeneficiaryPostDto": {
+        "type": "object",
+        "properties": {
+          "isPublished": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "admin_beneficiariesReorderDto": {
+        "minItems": 1,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sortOrder": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "id",
+            "sortOrder"
+          ]
+        }
+      },
+      "CreateBeneficiaryAttachmentDto": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "captionAr": {
+            "type": "string",
+            "maxLength": 255,
+            "nullable": true
+          },
+          "captionEn": {
+            "type": "string",
+            "maxLength": 255,
+            "nullable": true
+          }
+        },
+        "required": [
+          "assetId"
+        ],
+        "additionalProperties": false
+      },
+      "ReorderBeneficiaryAttachmentsDto": {
+        "minItems": 1,
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sortOrder": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "id",
+            "sortOrder"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "UpdateBeneficiaryAttachmentDto": {
+        "type": "object",
+        "properties": {
+          "captionAr": {
+            "type": "string",
+            "maxLength": 255,
+            "nullable": true
+          },
+          "captionEn": {
+            "type": "string",
+            "maxLength": 255,
             "nullable": true
           }
         },
