@@ -2036,8 +2036,12 @@ async function main() {
     throw new Error('BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD must be set (see .env)');
   }
   admin = await loginAs(EMAIL, PASSWORD);
+  // SMOKE_ONLY=<regex> runs just the matching cases — e.g. against a database that
+  // lacks the dev fixtures (no seeded editor) or to iterate on one feature.
+  const only = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
+  const selected = only ? cases.filter((c) => only.test(c.name)) : cases;
   let failed = 0;
-  for (const { name, fn } of cases) {
+  for (const { name, fn } of selected) {
     process.stdout.write(`${name} ... `);
     try {
       await fn();
@@ -2048,7 +2052,7 @@ async function main() {
       console.log(`    ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  console.log(`\n${cases.length - failed}/${cases.length} passed`);
+  console.log(`\n${selected.length - failed}/${selected.length} passed`);
   if (failed > 0) process.exit(1);
 }
 
