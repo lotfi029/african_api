@@ -26,6 +26,7 @@
     "db:prod:import": "node scripts/import-production-db.mjs --import",
     "db:prod:verify-041": "node scripts/verify-production-041.mjs",
     "smoke:prod:041": "node scripts/prod-smoke-041.mjs",
+    "db:prod:audit-content": "node scripts/audit-production-content.mjs",
     "seed": "node tools/seed-from-prototype.mjs",
     "schema:check": "typeorm schema:log -d dist/database/data-source.js",
     "openapi": "node scripts/export-openapi.mjs",
