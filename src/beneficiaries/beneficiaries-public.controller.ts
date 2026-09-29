@@ -14,7 +14,6 @@ import { ProblemException } from '../common/problem-details/problem.exception.js
 import { ErrorCode } from '../common/problem-details/error-codes.js';
 import { readPageLimit, readString } from '../common/query/list-params.js';
 import { BeneficiaryPost } from '../database/entities/beneficiary-post.entity.js';
-import { BeneficiaryPostAttachment } from '../database/entities/beneficiary-post-attachment.entity.js';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
 import { BeneficiaryCardsService } from './beneficiary-cards.service.js';
@@ -43,7 +42,6 @@ const MAX_LIMIT = 48;
 export class BeneficiariesPublicController {
   constructor(
     @InjectRepository(BeneficiaryPost) private readonly repo: Repository<BeneficiaryPost>,
-    @InjectRepository(BeneficiaryPostAttachment) private readonly attachmentRepo: Repository<BeneficiaryPostAttachment>,
     private readonly cards: BeneficiaryCardsService,
     private readonly markdown: MarkdownService,
     @Inject(ENV) private readonly env: Env,
@@ -120,12 +118,13 @@ export class BeneficiariesPublicController {
     const post = await this.repo.findOne({ where: { slug }, relations: { coverAsset: true } });
     if (!post || !this.isVisible(post, query)) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Not found');
 
-    const [[card], attachmentRows, prev, next] = await Promise.all([
-      this.cards.cards([post]),
-      this.attachmentRepo.find({ where: { postId: post.id }, relations: { asset: true }, order: { sortOrder: 'ASC', id: 'ASC' } }),
+    const [attachmentRows, prev, next] = await Promise.all([
+      this.cards.attachmentsFor([post.id]),
       this.neighbour(post, 'newer'),
       this.neighbour(post, 'older'),
     ]);
+    // One attachments query feeds both the card (cover fallback, counts) and the list below.
+    const [card] = await this.cards.cards([post], attachmentRows);
 
     const attachments = attachmentRows.map(toPublicBeneficiaryAttachment).filter((a): a is PublicBeneficiaryAttachment => a !== null);
     // D-08: Markdown is rendered and sanitised on read, never stored as HTML.

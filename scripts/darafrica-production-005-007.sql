@@ -18,9 +18,26 @@
 -- every /home request with "Unknown column" if it started first.
 --
 -- NOT RE-RUNNABLE. MySQL/MariaDB commit DDL immediately, so a failure part-way
--- leaves earlier statements applied. If a statement fails, fix the cause and
--- run only the statements from the failing one onward — never the whole file
--- again (ADD COLUMN and CREATE TABLE would fail on what already exists).
+-- leaves earlier statements applied, and phpMyAdmin stops at the first error.
+-- Re-importing the whole file then fails on what already exists ("Duplicate
+-- column", "Table already exists").
+--
+-- BEFORE IMPORTING (and before any retry) — check what is already applied.
+-- These are read-only; run them in phpMyAdmin's SQL tab:
+--   SHOW COLUMNS FROM site_settings LIKE 'cta_url%';            -- (a)
+--   SHOW TABLES LIKE 'beneficiary%';                            -- (b)
+--   SELECT version FROM schema_migrations WHERE version >= '005';  -- (c)
+--
+-- Then import from the first section that is NOT yet applied:
+--   (a) no rows                         → import the whole file
+--   (a) 2 rows, (b) no rows             → start at "migrations/006_beneficiary_posts.sql"
+--                                         (if SELECT cta_url_ar FROM site_settings is NULL,
+--                                         run 005's UPDATE statement first)
+--   (b) only beneficiary_posts          → start at "migrations/007_beneficiary_post_attachments.sql"
+--   (b) both tables                     → run only the Bookkeeping INSERT at the end
+--   (c) lists 005, 006 and 007          → nothing to do
+-- To import part of the file, paste the sections from that point onward into
+-- the SQL tab (keep the SET NAMES line) rather than using Import.
 --
 -- AFTER IMPORTING — verify:
 --   SELECT cta_url_ar, cta_url_en FROM site_settings;   -- the two byenah.com URLs

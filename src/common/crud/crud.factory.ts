@@ -229,7 +229,8 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
       // tag for 13 of 14 collections — keeping the declaration honest about
       // what purge() actually calls is the point; the assertion only ever
       // fails in the other direction. See cache-tag-registry.ts.
-      declarePurger(this.entityType, ...(opts.extraPurgeTags ?? []));
+      // `redirects` for collections with `redirectFrom`: saveWithRedirect purges it.
+      declarePurger(this.entityType, ...(opts.extraPurgeTags ?? []), opts.redirectFrom ? 'redirects' : undefined);
     }
 
     async list(@Query() query: Record<string, unknown>): Promise<PagedResult<E>> {
@@ -434,7 +435,7 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
         return this.repo.save(entity);
       }
 
-      return this.dataSource.transaction(async (manager) => {
+      const saved = await this.dataSource.transaction(async (manager) => {
         const saved = await manager.save(opts.entity, entity as object as E);
         // Collapse redirect chains: a row renamed A→B earlier, then B→C now,
         // would otherwise leave both `A→B` and `B→C` — a visitor to A takes
@@ -451,6 +452,11 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
         );
         return saved;
       });
+      // GET /redirects/resolve caches its answers under 'redirects'. The
+      // repoint above may have changed an existing row (A→B is now A→C), so a
+      // cached A→B would otherwise keep sending visitors to B until the TTL.
+      this.cache.purgeTag('redirects');
+      return saved;
     }
   }
 

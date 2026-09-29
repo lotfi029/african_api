@@ -10,6 +10,7 @@ import { ProblemException } from '../common/problem-details/problem.exception.js
 import { ErrorCode } from '../common/problem-details/error-codes.js';
 import { assertAltTextReady } from '../common/crud/crud.factory.js';
 import type { RequestContext } from '../common/request-context.js';
+import { isBlank, lastAttachmentBlocked } from './publish-rule.js';
 import {
   CreateBeneficiaryAttachmentDto,
   UpdateBeneficiaryAttachmentDto,
@@ -69,11 +70,11 @@ export class BeneficiaryAttachmentsController {
     await assertAltTextReady(this.dataSource, dto as object as Record<string, unknown>);
 
     if (await this.repo.exists({ where: { postId, assetId: dto.assetId } })) {
-      throw new ProblemException(409, ErrorCode.VALIDATION_FAILED, 'This file is already attached to the post', { field: 'assetId' });
+      throw new ProblemException(409, ErrorCode.ATTACHMENT_EXISTS, 'This file is already attached to the post', { field: 'assetId' });
     }
     const existing = await this.repo.count({ where: { postId } });
     if (existing >= MAX_ATTACHMENTS_PER_POST) {
-      throw new ProblemException(409, ErrorCode.VALIDATION_FAILED, `A post can have at most ${MAX_ATTACHMENTS_PER_POST} attachments`, {
+      throw new ProblemException(409, ErrorCode.ATTACHMENT_LIMIT, `A post can have at most ${MAX_ATTACHMENTS_PER_POST} attachments`, {
         field: 'assetId',
       });
     }
@@ -152,8 +153,14 @@ export class BeneficiaryAttachmentsController {
 
   @Delete(':id')
   async remove(@Param('postId') postId: string, @Param('id') id: string, @Req() req: RequestContext): Promise<{ deleted: true }> {
-    await this.requirePost(postId);
+    const post = await this.findPost(postId);
     const entity = await this.findOrNotFound(postId, id);
+    // The "text or an attachment" publish rule (publish-rule.ts), seen from
+    // this side: detaching the last attachment of a published post with no
+    // text would leave a live page with nothing on it.
+    if (post.isPublished && isBlank(post.bodyAr) && (await this.repo.count({ where: { postId } })) <= 1) {
+      throw lastAttachmentBlocked();
+    }
     await this.repo.remove(entity);
     this.purge();
     req.auditContext = {
@@ -172,9 +179,13 @@ export class BeneficiaryAttachmentsController {
   }
 
   private async requirePost(postId: string): Promise<void> {
-    if (!(await this.postRepo.exists({ where: { id: postId } }))) {
-      throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Post not found');
-    }
+    await this.findPost(postId);
+  }
+
+  private async findPost(postId: string): Promise<BeneficiaryPost> {
+    const post = await this.postRepo.findOne({ where: { id: postId } });
+    if (!post) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Post not found');
+    return post;
   }
 
   private async findOrNotFound(postId: string, id: string): Promise<BeneficiaryPostAttachment> {

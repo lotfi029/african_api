@@ -28,15 +28,15 @@ export class BeneficiaryCardsService {
     private readonly markdown: MarkdownService,
   ) {}
 
-  /** `posts` must be loaded with `relations: { coverAsset: true }`. */
-  async cards(posts: BeneficiaryPost[]): Promise<PublicBeneficiaryCard[]> {
+  /**
+   * `posts` must be loaded with `relations: { coverAsset: true }`.
+   * `preloaded`: the posts' attachments (asset joined, in display order) when
+   * the caller already has them — the detail route does — to skip the query.
+   */
+  async cards(posts: BeneficiaryPost[], preloaded?: BeneficiaryPostAttachment[]): Promise<PublicBeneficiaryCard[]> {
     if (posts.length === 0) return [];
 
-    const attachments = await this.attachmentRepo.find({
-      where: { postId: In(posts.map((p) => p.id)) },
-      relations: { asset: true },
-      order: { postId: 'ASC', sortOrder: 'ASC', id: 'ASC' },
-    });
+    const attachments = preloaded ?? (await this.attachmentsFor(posts.map((p) => p.id)));
     const byPost = new Map<string, BeneficiaryPostAttachment[]>();
     for (const a of attachments) {
       const list = byPost.get(a.postId);
@@ -56,6 +56,15 @@ export class BeneficiaryCardsService {
           pdf: own.filter((a) => a.asset?.kind === 'pdf').length,
         },
       });
+    });
+  }
+
+  /** Attachments of the given posts, asset joined, in display order. */
+  attachmentsFor(postIds: string[]): Promise<BeneficiaryPostAttachment[]> {
+    return this.attachmentRepo.find({
+      where: { postId: In(postIds) },
+      relations: { asset: true },
+      order: { postId: 'ASC', sortOrder: 'ASC', id: 'ASC' },
     });
   }
 
