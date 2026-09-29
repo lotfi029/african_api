@@ -25,6 +25,8 @@ import { Redirect } from './redirect.entity.js';
 import { MailSettings } from './mail-settings.entity.js';
 import { MailTemplate } from './mail-template.entity.js';
 import { MailLog } from './mail-log.entity.js';
+import { BeneficiaryPost } from './beneficiary-post.entity.js';
+import { BeneficiaryPostAttachment } from './beneficiary-post-attachment.entity.js';
 
 export {
   User,
@@ -54,9 +56,11 @@ export {
   MailSettings,
   MailTemplate,
   MailLog,
+  BeneficiaryPost,
+  BeneficiaryPostAttachment,
 };
 
-/** All 27 entities, in the same order migrations/001_schema.sql declares the tables. */
+/** All 29 entities: 001_schema.sql's tables in its order, then migrations 006 and 007's. */
 export const entities = [
   User,
   Session,
@@ -85,4 +89,6 @@ export const entities = [
   MailSettings,
   MailTemplate,
   MailLog,
+  BeneficiaryPost,
+  BeneficiaryPostAttachment,
 ];

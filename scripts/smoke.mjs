@@ -1230,6 +1230,79 @@ test('B0-4: an editor cannot delete content, delete media, or read the audit log
 
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// docs/41 — hero CTA link, per-language library counts, Beneficiaries, and the
+// upload hygiene (EXIF / orientation) that the beneficiaries page made urgent.
+
+/** A tiny but real PDF (correct `%PDF-` magic bytes); unique bytes per call so checksum dedup never reuses an asset. */
+function uniquePdf() {
+  return Buffer.from(`%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n% smoke:${Date.now()}:${Math.random()}\n`, 'ascii');
+}
+
+async function uploadBuffer(buffer, name, mime, session = admin) {
+  const form = new FormData();
+  form.append('file', new Blob([buffer], { type: mime }), name);
+  const res = await fetch(`${BASE}/admin/media`, {
+    method: 'POST',
+    headers: { Cookie: session.cookie, 'X-CSRF-Token': session.csrfToken },
+    body: form,
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(`upload failed: ${res.status} ${JSON.stringify(json)}`);
+  return json;
+}
+
+const uploadPdf = () => uploadBuffer(uniquePdf(), `smoke-${Date.now()}.pdf`, 'application/pdf');
+
+/** An image asset that already has Arabic alt text, so it can be attached. */
+async function uploadAltImage() {
+  const asset = await uploadTinyPng();
+  const patched = await api('PATCH', `/admin/media/${asset.id}`, { body: { altAr: 'صورة اختبار' } });
+  assert(patched.status === 200, `alt text patch failed: ${patched.status}`);
+  return asset;
+}
+
+const filesUrl = (publicId, qs = '') => `http://localhost:${PORT}/files/${publicId}${qs}`;
+const uniqueTitle = (label) => `${label} ${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+
+async function createBeneficiary(overrides = {}) {
+  const res = await api('POST', '/admin/beneficiaries', {
+    body: {
+      titleAr: uniqueTitle('رأي مستفيد'),
+      titleEn: uniqueTitle('smoke beneficiary').replace(/\s+/g, ' '),
+      personNameAr: 'مستفيد تجريبي',
+      bodyAr: 'نص **تجريبي** للرأي',
+      publishedOn: '2026-05-01',
+      ...overrides,
+    },
+  });
+  assert(res.status === 201, `beneficiary create failed: ${res.status}: ${JSON.stringify(res.body)}`);
+  return res.body;
+}
+
+test('docs/41 §3.5: an editor can write beneficiary posts and detach their attachments (detaching deletes no file)', async () => {
+  const editor = await editorSession();
+  const pdf = await uploadPdf();
+  const created = await api('POST', '/admin/beneficiaries', {
+    session: editor,
+    body: { titleAr: uniqueTitle('رأي المحرر'), personNameAr: 'مستفيد', bodyAr: 'نص', publishedOn: '2026-05-02' },
+  });
+  assert(created.status === 201, `an editor must be able to create a post, got ${created.status}: ${JSON.stringify(created.body)}`);
+  const att = `/admin/beneficiaries/${created.body.id}/attachments`;
+  try {
+    const attached = await api('POST', att, { session: editor, body: { assetId: pdf.id } });
+    assert(attached.status === 201, `an editor must be able to attach, got ${attached.status}`);
+    const detached = await api('DELETE', `${att}/${attached.body.id}`, { session: editor });
+    assert(detached.status === 200, `an editor must be able to detach, got ${detached.status}`);
+    assert((await findMediaById(pdf.id)) !== null, 'detaching must leave the file in the media library');
+    // Deleting the post itself stays admin-only, like every other collection (B0-4).
+    const denied = await api('DELETE', `/admin/beneficiaries/${created.body.id}`, { session: editor });
+    assert(denied.status === 403, `an editor must not delete a post, got ${denied.status}`);
+  } finally {
+    await api('DELETE', `/admin/beneficiaries/${created.body.id}`);
+  }
+});
+
 test('M1/5.2: a locked-out account can recover via password reset', async () => {
   // Same underlying requirement as B0-4 (the seeded editor must be able to
   // sign in with BOOTSTRAP_ADMIN_PASSWORD) — checked via the env flag
@@ -1662,6 +1735,300 @@ test('B3-2: the CRUD kernel and the audit log use the same pagination envelope a
   assert(!('rows' in audit.body), 'admin/audit still returns the old "rows" field');
 });
 
+test('docs/41 §1: the hero CTA link is a setting — https only, exposed on /home as ctaUrl', async () => {
+  const before = await api('GET', '/admin/settings');
+  assert(before.status === 200, `settings read failed: ${before.status}`);
+  try {
+    for (const bad of ['http://african.byenah.com/ar', 'javascript:alert(1)', 'not a url']) {
+      const res = await api('PUT', '/admin/settings', { body: { ctaUrlAr: bad } });
+      assert(res.status === 400, `"${bad}" must be rejected, got ${res.status}`);
+    }
+    const ok = await api('PUT', '/admin/settings', {
+      body: { ctaUrlAr: 'https://example.org/ar-target', ctaUrlEn: 'https://example.org/en-target' },
+    });
+    assert(ok.status === 200, `an https URL must be accepted, got ${ok.status}: ${JSON.stringify(ok.body)}`);
+
+    const ar = await fetch(`${BASE}/home?lang=ar`).then((r) => r.json());
+    assert(ar.settings.ctaUrl === 'https://example.org/ar-target', `expected the Arabic target, got ${ar.settings.ctaUrl}`);
+    const en = await fetch(`${BASE}/home?lang=en`).then((r) => r.json());
+    assert(en.settings.ctaUrl === 'https://example.org/en-target', `expected the English target, got ${en.settings.ctaUrl}`);
+  } finally {
+    await api('PUT', '/admin/settings', { body: { ctaUrlAr: before.body.ctaUrlAr, ctaUrlEn: before.body.ctaUrlEn } });
+  }
+});
+
+test('docs/41 §2: /languages and /home carry per-language libraryCounts, refreshed on publish', async () => {
+  const counts = async () => {
+    const langs = await fetch(`${BASE}/languages`).then((r) => r.json());
+    const home = await fetch(`${BASE}/home`).then((r) => r.json());
+    const pick = (list) => list.find((l) => l.code === 'ar')?.libraryCounts;
+    return { languages: pick(langs), home: pick(home.languages) };
+  };
+  const start = await counts();
+  for (const [where, c] of Object.entries(start)) {
+    assert(c && ['audio', 'video', 'podcast', 'image'].every((k) => typeof c[k] === 'number'), `${where}: expected numeric libraryCounts for every type, got ${JSON.stringify(c)}`);
+  }
+
+  const asset = await uploadAltImage();
+  const created = await api('POST', '/admin/library', {
+    body: { type: 'image', titleAr: uniqueTitle('عد الصور'), languageCode: 'ar', coverAssetId: asset.id, isPublished: false },
+  });
+  assert(created.status === 201, `library create failed: ${created.status}: ${JSON.stringify(created.body)}`);
+  try {
+    const drafted = await counts();
+    assert(drafted.languages.image === start.languages.image, 'an unpublished item must not be counted');
+
+    await api('PATCH', `/admin/library/${created.body.id}/publish`, { body: { isPublished: true } });
+    const published = await counts();
+    assert(published.languages.image === start.languages.image + 1, `/languages count did not refresh on publish: ${JSON.stringify(published.languages)}`);
+    assert(published.home.image === start.home.image + 1, `/home count did not refresh on publish: ${JSON.stringify(published.home)}`);
+
+    await api('PATCH', `/admin/library/${created.body.id}/publish`, { body: { isPublished: false } });
+    const unpublished = await counts();
+    assert(unpublished.languages.image === start.languages.image, 'the count did not drop back on unpublish');
+  } finally {
+    await api('DELETE', `/admin/library/${created.body.id}`);
+  }
+});
+
+test('docs/41 §3: a beneficiary post — drafts are hidden, attachments are gated by the post, and nothing leaks', async () => {
+  const img = await uploadAltImage();
+  const pdf = await uploadPdf();
+  const post = await createBeneficiary({ languageCode: 'ar', rating: 5, countryAr: 'نيجيريا', programmeAr: 'دورة الهوسا' });
+  const postId = post.id;
+  const att = `/admin/beneficiaries/${postId}/attachments`;
+
+  try {
+    assert(post.isPublished === false, 'a new post must start unpublished');
+    assert(/^[a-z0-9-]+$/.test(post.slug), `expected a generated ascii slug, got ${post.slug}`);
+
+    // Attach one image and one PDF.
+    const a1 = await api('POST', att, { body: { assetId: img.id, captionAr: 'لقطة' } });
+    assert(a1.status === 201, `image attach failed: ${a1.status}: ${JSON.stringify(a1.body)}`);
+    const a2 = await api('POST', att, { body: { assetId: pdf.id } });
+    assert(a2.status === 201, `pdf attach failed: ${a2.status}: ${JSON.stringify(a2.body)}`);
+    assert(a2.body.sortOrder === a1.body.sortOrder + 1, 'attachments must append in order');
+
+    const dup = await api('POST', att, { body: { assetId: img.id } });
+    assert(dup.status === 409, `attaching the same file twice must 409, got ${dup.status}`);
+    const missing = await api('POST', att, { body: { assetId: '999999999' } });
+    assert(missing.status === 404, `attaching a file that does not exist must 404 (not 500), got ${missing.status}`);
+    const noAlt = await uploadTinyPng();
+    const altRejected = await api('POST', att, { body: { assetId: noAlt.id } });
+    assert(altRejected.status === 409 && altRejected.body.code === 'ALT_TEXT_REQUIRED', `an image without Arabic alt text must be rejected, got ${altRejected.status}: ${JSON.stringify(altRejected.body)}`);
+
+    // Draft: the public page 404s, the files 404 for anonymous visitors.
+    const draftPage = await fetch(`${BASE}/beneficiaries/${post.slug}`);
+    assert(draftPage.status === 404, `a draft must 404, got ${draftPage.status}`);
+    assert((await fetch(filesUrl(img.publicId))).status === 404, 'an attachment of a draft must 404 for anonymous visitors');
+    assert((await fetch(filesUrl(pdf.publicId))).status === 404, 'a pdf attachment of a draft must 404 for anonymous visitors');
+
+    // Preview token: exact-row, uncached.
+    const minted = await api('GET', `/admin/preview-token?collection=beneficiary_posts&id=${postId}`);
+    assert(minted.status === 200, `preview mint failed: ${minted.status}: ${JSON.stringify(minted.body)}`);
+    const previewRes = await fetch(`${BASE}/beneficiaries/${post.slug}?preview=${minted.body.token}`);
+    assert(previewRes.status === 200, `a valid token must unlock the draft, got ${previewRes.status}`);
+    assert(previewRes.headers.get('cache-control') === 'private, no-store', 'a preview must never be cacheable');
+    assert((await fetch(`${BASE}/beneficiaries/${post.slug}`)).status === 404, 'the preview must not have been cached');
+
+    // A media file that is attached to a post cannot be deleted.
+    const inUse = await api('DELETE', `/admin/media/${img.id}`);
+    assert(inUse.status === 409 && inUse.body.code === 'ASSET_IN_USE', `deleting an attached file must 409 ASSET_IN_USE, got ${inUse.status}`);
+    assert(JSON.stringify(inUse.body).includes('beneficiary_post_attachments'), `the usage list must name the post attachment: ${JSON.stringify(inUse.body)}`);
+
+    // Publish: the very next anonymous request sees the files (memo invalidated).
+    const published = await api('PATCH', `/admin/beneficiaries/${postId}/publish`, { body: { isPublished: true } });
+    assert(published.status === 200, `publish failed: ${published.status}: ${JSON.stringify(published.body)}`);
+    assert((await fetch(filesUrl(img.publicId))).status === 200, 'the image must be public once its post is published');
+
+    const pdfDownload = await fetch(filesUrl(pdf.publicId));
+    assert(pdfDownload.status === 200, `pdf fetch failed: ${pdfDownload.status}`);
+    const dl = pdfDownload.headers.get('content-disposition') ?? '';
+    assert(dl.startsWith('attachment') && dl.includes(`${pdf.publicId}.pdf`), `a pdf must download by default, got: ${dl}`);
+    const pdfInline = await fetch(filesUrl(pdf.publicId, '?inline=1'));
+    assert((pdfInline.headers.get('content-disposition') ?? '').startsWith('inline'), `?inline=1 must show the pdf, got: ${pdfInline.headers.get('content-disposition')}`);
+    assert(pdfInline.headers.get('content-security-policy') === null, 'an inline pdf must not carry the API CSP that blocks the browser viewer');
+    const imgInline = await fetch(filesUrl(img.publicId, '?inline=1'));
+    assert(imgInline.headers.get('content-disposition') === null, 'the inline parameter must be ignored for images');
+
+    // The public page: rendered body, attachments in order, nothing internal.
+    const page = await fetch(`${BASE}/beneficiaries/${post.slug}?lang=ar`).then((r) => r.json());
+    assert(page.body.includes('<strong>تجريبي</strong>'), `the body must be rendered Markdown, got: ${page.body}`);
+    assert(page.attachments.length === 2 && page.attachments[0].asset.kind === 'image' && page.attachments[1].asset.kind === 'pdf', 'attachments must come back in order');
+    assert(page.attachmentCounts.image === 1 && page.attachmentCounts.pdf === 1, `unexpected counts: ${JSON.stringify(page.attachmentCounts)}`);
+    assert(page.coverAsset?.publicId === img.publicId, 'the card cover must fall back to the first image attachment');
+    assert(page.rating === 5 && page.country === 'نيجيريا' && page.programme === 'دورة الهوسا', 'rating/country/programme must be exposed');
+    const leaked = JSON.stringify(page);
+    for (const banned of ['createdBy', 'author', 'isPublished', 'createdAt', 'updatedAt', 'storageKey', 'originalName', 'checksumSha256']) {
+      assert(!leaked.includes(`"${banned}"`), `the public page leaks "${banned}"`);
+    }
+
+    // Excerpt is derived at read time, without HTML entities.
+    const edited = await api('PATCH', `/admin/beneficiaries/${postId}`, { body: { bodyAr: 'أ & ب **خط عريض**' } });
+    assert(edited.status === 200, `edit failed: ${edited.status}`);
+    const listed = await fetch(`${BASE}/beneficiaries?limit=48&lang=ar`).then((r) => r.json());
+    const card = listed.data.find((c) => c.id === postId);
+    assert(card, 'the published post must be in the list');
+    assert(card.excerpt === 'أ & ب خط عريض', `expected a plain-text excerpt without entities, got: ${card.excerpt}`);
+
+    // Caption edit, reorder, and the cross-post guard.
+    const captioned = await api('PATCH', `${att}/${a2.body.id}`, { body: { captionAr: 'رسالة شكر' } });
+    assert(captioned.status === 200 && captioned.body.captionAr === 'رسالة شكر', `caption edit failed: ${captioned.status}`);
+    const other = await createBeneficiary();
+    try {
+      const cross = await api('PATCH', `/admin/beneficiaries/${other.id}/attachments/${a2.body.id}`, { body: { captionAr: 'x' } });
+      assert(cross.status === 404, `another post's attachment must 404, got ${cross.status}`);
+      const crossDelete = await api('DELETE', `/admin/beneficiaries/${other.id}/attachments/${a2.body.id}`);
+      assert(crossDelete.status === 404, `detaching via the wrong post must 404, got ${crossDelete.status}`);
+      const crossReorder = await api('POST', `/admin/beneficiaries/${other.id}/attachments/reorder`, { body: [{ id: a2.body.id, sortOrder: 0 }] });
+      assert(crossReorder.status === 400, `reordering another post's attachment must 400, got ${crossReorder.status}`);
+    } finally {
+      await api('DELETE', `/admin/beneficiaries/${other.id}`);
+    }
+    const reordered = await api('POST', `${att}/reorder`, { body: [{ id: a1.body.id, sortOrder: 5 }, { id: a2.body.id, sortOrder: 1 }] });
+    assert(reordered.status === 201 || reordered.status === 200, `reorder failed: ${reordered.status}`);
+    const reorderedPage = await fetch(`${BASE}/beneficiaries/${post.slug}`).then((r) => r.json());
+    assert(reorderedPage.attachments[0].asset.kind === 'pdf', 'the public page must reflect the new order');
+
+    // Detaching leaves the file in the media library.
+    const detached = await api('DELETE', `${att}/${a2.body.id}`);
+    assert(detached.status === 200, `detach failed: ${detached.status}`);
+    assert((await findMediaById(pdf.id)) !== null, 'detaching must leave the file in the media library');
+
+    // Unpublish: the files are gated again on the very next request.
+    await api('PATCH', `/admin/beneficiaries/${postId}/publish`, { body: { isPublished: false } });
+    assert((await fetch(filesUrl(img.publicId))).status === 404, 'the image must 404 again once the post is unpublished');
+  } finally {
+    await api('DELETE', `/admin/beneficiaries/${postId}`);
+  }
+});
+
+test('docs/41 §3.5: a post needs text or an attachment before publishing; bad references are 4xx, not 500', async () => {
+  const empty = await createBeneficiary({ bodyAr: null });
+  try {
+    let res = await api('PATCH', `/admin/beneficiaries/${empty.id}/publish`, { body: { isPublished: true } });
+    assert(res.status === 409 && res.body.code === 'PUBLISH_BLOCKED', `publishing an empty post must be blocked, got ${res.status}: ${JSON.stringify(res.body)}`);
+    res = await api('PATCH', `/admin/beneficiaries/${empty.id}`, { body: { isPublished: true } });
+    assert(res.status === 409, `publishing through update must be blocked too, got ${res.status}`);
+
+    const img = await uploadAltImage();
+    await api('POST', `/admin/beneficiaries/${empty.id}/attachments`, { body: { assetId: img.id } });
+    res = await api('PATCH', `/admin/beneficiaries/${empty.id}/publish`, { body: { isPublished: true } });
+    assert(res.status === 200, `an attachment alone must be enough to publish, got ${res.status}`);
+  } finally {
+    await api('DELETE', `/admin/beneficiaries/${empty.id}`);
+  }
+
+  let res = await api('POST', '/admin/beneficiaries', { body: { titleAr: 'x', personNameAr: 'y', bodyAr: 'z', publishedOn: '2026-05-01', isPublished: true, bodyEn: null } });
+  assert(res.status === 201, `a published post with a body is fine: ${res.status}`);
+  await api('DELETE', `/admin/beneficiaries/${res.body.id}`);
+  res = await api('POST', '/admin/beneficiaries', { body: { titleAr: 'x', personNameAr: 'y', publishedOn: '2026-05-01', isPublished: true } });
+  assert(res.status === 409, `creating a published post with no text must be blocked, got ${res.status}`);
+  res = await api('POST', '/admin/beneficiaries', { body: { titleAr: 'x', personNameAr: 'y', bodyAr: 'z', publishedOn: '2026-05-01', languageCode: 'zz-nope' } });
+  assert(res.status === 400, `an unknown language must be a 400, got ${res.status}`);
+  res = await api('POST', '/admin/beneficiaries', { body: { titleAr: 'x', personNameAr: 'y', bodyAr: 'z', publishedOn: '2026-05-01', rating: 9 } });
+  assert(res.status === 400, `a rating outside 1..5 must be a 400, got ${res.status}`);
+  const pdf = await uploadPdf();
+  res = await api('POST', '/admin/beneficiaries', { body: { titleAr: 'x', personNameAr: 'y', bodyAr: 'z', publishedOn: '2026-05-01', coverAssetId: pdf.id } });
+  assert(res.status === 400, `a pdf cannot be the cover, got ${res.status}`);
+  res = await api('POST', '/admin/beneficiaries', { body: { titleAr: 'x', personNameAr: 'y', bodyAr: 'z', publishedOn: '2026-05-01', coverAssetId: '999999999' } });
+  assert(res.status === 404, `a missing cover must be a 404, got ${res.status}`);
+
+  const post = await createBeneficiary();
+  try {
+    for (const bad of ['slugs', 'Has Spaces', 'UPPER']) {
+      const r = await api('PATCH', `/admin/beneficiaries/${post.id}`, { body: { slug: bad } });
+      assert(r.status === 400, `slug "${bad}" must be rejected, got ${r.status}`);
+    }
+  } finally {
+    await api('DELETE', `/admin/beneficiaries/${post.id}`);
+  }
+});
+
+test('docs/41 §3.5: at most 20 attachments per post', async () => {
+  const post = await createBeneficiary();
+  try {
+    for (let i = 0; i < 20; i++) {
+      const asset = await uploadAltImage();
+      const res = await api('POST', `/admin/beneficiaries/${post.id}/attachments`, { body: { assetId: asset.id } });
+      assert(res.status === 201, `attachment ${i + 1} should be accepted, got ${res.status}: ${JSON.stringify(res.body)}`);
+    }
+    const extra = await uploadAltImage();
+    const over = await api('POST', `/admin/beneficiaries/${post.id}/attachments`, { body: { assetId: extra.id } });
+    assert(over.status === 409, `the 21st attachment must 409, got ${over.status}`);
+  } finally {
+    await api('DELETE', `/admin/beneficiaries/${post.id}`);
+  }
+});
+
+test('docs/41 §3.7/§3.8: same-day posts page and link without skips; renaming a published slug redirects; /home follows attachments', async () => {
+  const older = await createBeneficiary({ publishedOn: '2026-04-10', isPublished: true });
+  const newer = await createBeneficiary({ publishedOn: '2026-04-10', isPublished: true });
+  try {
+    const list = await fetch(`${BASE}/beneficiaries?limit=48`).then((r) => r.json());
+    const ids = list.data.map((c) => c.id);
+    assert(ids.indexOf(newer.id) !== -1 && ids.indexOf(newer.id) < ids.indexOf(older.id), 'same-day posts must list newest id first');
+    const one = await fetch(`${BASE}/beneficiaries?limit=1&page=${ids.indexOf(newer.id) + 1}`).then((r) => r.json());
+    assert(one.data.length === 1 && one.data[0].id === newer.id, 'paging one at a time must land on the same post');
+
+    const newerPage = await fetch(`${BASE}/beneficiaries/${newer.slug}`).then((r) => r.json());
+    const olderPage = await fetch(`${BASE}/beneficiaries/${older.slug}`).then((r) => r.json());
+    assert(newerPage.next?.slug === older.slug, `newer.next should be the older post, got ${JSON.stringify(newerPage.next)}`);
+    assert(olderPage.prev?.slug === newer.slug, `older.prev should be the newer post, got ${JSON.stringify(olderPage.prev)}`);
+
+    const slugs = await fetch(`${BASE}/beneficiaries/slugs`).then((r) => r.json());
+    assert(slugs.some((s) => s.slug === newer.slug), '/beneficiaries/slugs must list published slugs');
+
+    // Renaming a published slug writes a redirect (exercises the MariaDB-safe upsert).
+    const renamed = `${newer.slug}-renamed`;
+    const patch = await api('PATCH', `/admin/beneficiaries/${newer.id}`, { body: { slug: renamed } });
+    assert(patch.status === 200, `slug rename failed: ${patch.status}: ${JSON.stringify(patch.body)}`);
+    const redirect = await withDb(async (conn) => {
+      const [rows] = await conn.query('SELECT to_path FROM redirects WHERE from_path = ?', [`/beneficiaries/${newer.slug}`]);
+      return rows[0]?.to_path;
+    });
+    assert(redirect === `/beneficiaries/${renamed}`, `expected a redirect to the new slug, got ${redirect}`);
+    await withDb((conn) => conn.query('DELETE FROM redirects WHERE from_path = ?', [`/beneficiaries/${newer.slug}`]));
+
+    // /home carries the teaser, and an attachment on a non-featured post changes it.
+    const home1 = await fetch(`${BASE}/home`).then((r) => r.json());
+    const teaser1 = home1.beneficiaries.latest.find((c) => c.id === older.id) ?? home1.beneficiaries.latest.find((c) => c.id === newer.id);
+    assert(home1.beneficiaries.latest.length > 0 && home1.beneficiaries.latest.length <= 3, 'the home teaser holds up to 3 posts');
+    if (teaser1) {
+      const before = teaser1.coverAsset;
+      const img = await uploadAltImage();
+      await api('POST', `/admin/beneficiaries/${teaser1.id}/attachments`, { body: { assetId: img.id } });
+      const home2 = await fetch(`${BASE}/home`).then((r) => r.json());
+      const after = home2.beneficiaries.latest.find((c) => c.id === teaser1.id).coverAsset;
+      assert(before === null && after?.publicId === img.publicId, `/home must follow attachment changes on a non-featured post (before=${JSON.stringify(before)}, after=${JSON.stringify(after)})`);
+    }
+  } finally {
+    await api('DELETE', `/admin/beneficiaries/${newer.id}`);
+    await api('DELETE', `/admin/beneficiaries/${older.id}`);
+  }
+});
+
+test('docs/41 §3: uploads drop EXIF (GPS) and bake in orientation', async () => {
+  // 200x100 pixels flagged "rotate 90°" — a portrait photo as a phone stores it.
+  const raw = await sharp({ create: { width: 200, height: 100, channels: 3, background: { r: 200, g: 40, b: 40 } } })
+    .jpeg()
+    .withMetadata({ orientation: 6 })
+    .withExif({ IFD0: { Make: 'SmokeCam' }, IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '30/1 3/1 0/1' } })
+    .toBuffer();
+  assert((await sharp(raw).metadata()).exif !== undefined, 'test setup: the fixture must carry EXIF');
+
+  const asset = await uploadBuffer(raw, `exif-${Date.now()}.jpg`, 'image/jpeg');
+  assert(asset.widthPx === 100 && asset.heightPx === 200, `expected upright 100x200 after orientation, got ${asset.widthPx}x${asset.heightPx}`);
+
+  const res = await fetch(filesUrl(asset.publicId), { headers: { Cookie: admin.cookie } });
+  assert(res.status === 200, `signed-in fetch failed: ${res.status}`);
+  const stored = Buffer.from(await res.arrayBuffer());
+  const meta = await sharp(stored).metadata();
+  assert(meta.exif === undefined, 'the stored original must carry no EXIF');
+  assert(!stored.includes(Buffer.from('SmokeCam')), 'the device make must be gone');
+  assert(meta.format === 'jpeg' && meta.width === 100 && meta.height === 200, `expected an upright jpeg, got ${meta.format} ${meta.width}x${meta.height}`);
+});
+
 // ---------------------------------------------------------------------------
 
 async function main() {
@@ -1669,8 +2036,12 @@ async function main() {
     throw new Error('BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD must be set (see .env)');
   }
   admin = await loginAs(EMAIL, PASSWORD);
+  // SMOKE_ONLY=<regex> runs just the matching cases — e.g. against a database that
+  // lacks the dev fixtures (no seeded editor) or to iterate on one feature.
+  const only = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
+  const selected = only ? cases.filter((c) => only.test(c.name)) : cases;
   let failed = 0;
-  for (const { name, fn } of cases) {
+  for (const { name, fn } of selected) {
     process.stdout.write(`${name} ... `);
     try {
       await fn();
@@ -1681,7 +2052,7 @@ async function main() {
       console.log(`    ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  console.log(`\n${cases.length - failed}/${cases.length} passed`);
+  console.log(`\n${selected.length - failed}/${selected.length} passed`);
   if (failed > 0) process.exit(1);
 }
 

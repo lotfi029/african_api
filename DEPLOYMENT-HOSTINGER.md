@@ -96,6 +96,16 @@ It deliberately omits `migrations/dev/003_dev_sample.sql` (fake content, two
 dev accounts). A phpMyAdmin import has no `NODE_ENV` gate, so the file itself
 is the gate. Do not add it.
 
+**Migrations after the first import** ship as incremental bundles next to it,
+e.g. `scripts/darafrica-production-005-007.sql` (the hero CTA link and the
+Beneficiaries tables). Each is the new migration files verbatim plus their
+`schema_migrations` rows, and is imported the same way. Import it **before**
+deploying the API that needs it: the new API selects the new columns, so
+started first it fails every `/home` request with "Unknown column". The
+migrations only add things, so the API already running keeps working in the
+meantime. A bundle is not re-runnable — its header says how to resume after a
+failure part-way.
+
 Remote MySQL is enabled on this database, so the import can also be run from a
 developer machine — see §3.1. That is the better route: phpMyAdmin reports a
 partial import as a success, and the checks that matter here (collation,

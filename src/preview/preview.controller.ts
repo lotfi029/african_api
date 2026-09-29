@@ -11,17 +11,19 @@ import { issuePreviewToken, PREVIEW_TOKEN_TTL_SECONDS, type PreviewCollection } 
 import { Post } from '../database/entities/post.entity.js';
 import { LibraryItem } from '../database/entities/library-item.entity.js';
 import { Meeting } from '../database/entities/meeting.entity.js';
+import { BeneficiaryPost } from '../database/entities/beneficiary-post.entity.js';
 
-const PREVIEW_COLLECTIONS: readonly PreviewCollection[] = ['posts', 'library_items', 'meetings'];
+const PREVIEW_COLLECTIONS: readonly PreviewCollection[] = ['posts', 'library_items', 'meetings', 'beneficiary_posts'];
 
 function isPreviewCollection(value: string): value is PreviewCollection {
   return (PREVIEW_COLLECTIONS as readonly string[]).includes(value);
 }
 
 /**
- * FR-G-05 (7.8): mints the token the three public detail routes
+ * FR-G-05 (7.8): mints the token the public detail routes
  * (`news.controller.ts`'s `bySlug`, `library-public.controller.ts`'s
- * `items/:slug`, `governance.controller.ts`'s `meetings/:id`) accept as
+ * `items/:slug`, `governance.controller.ts`'s `meetings/:id`,
+ * `beneficiaries-public.controller.ts`'s `bySlug`) accept as
  * `?preview=` to show an unpublished row. No `@Roles()` — any authenticated
  * session can preview, same as the CRUD kernel's own create/update (an
  * editor's own draft), and the row lookup below already confines a token to
@@ -35,6 +37,7 @@ export class PreviewController {
     @InjectRepository(Post) private readonly postRepo: Repository<Post>,
     @InjectRepository(LibraryItem) private readonly libraryItemRepo: Repository<LibraryItem>,
     @InjectRepository(Meeting) private readonly meetingRepo: Repository<Meeting>,
+    @InjectRepository(BeneficiaryPost) private readonly beneficiaryRepo: Repository<BeneficiaryPost>,
   ) {}
 
   @ApiQuery({ name: 'collection', required: true, type: String, enum: PREVIEW_COLLECTIONS as unknown as string[] })
@@ -68,6 +71,8 @@ export class PreviewController {
         return this.libraryItemRepo.exists({ where: { id } });
       case 'meetings':
         return this.meetingRepo.exists({ where: { id } });
+      case 'beneficiary_posts':
+        return this.beneficiaryRepo.exists({ where: { id } });
     }
   }
 }

@@ -1,4 +1,5 @@
-import { Controller, Get, Inject, NotFoundException, Param, Req, Res } from '@nestjs/common';
+import { Controller, Get, Inject, NotFoundException, Param, Query, Req, Res } from '@nestjs/common';
+import { ApiQuery } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { createReadStream } from 'node:fs';
@@ -6,6 +7,7 @@ import path from 'node:path';
 import { MediaService } from '../media/media.service.js';
 import { Public } from '../auth/decorators/public.decorator.js';
 import type { RequestContext } from '../common/request-context.js';
+import { readString } from '../common/query/list-params.js';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
 
@@ -41,9 +43,20 @@ export class FilesController {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
+  @ApiQuery({
+    name: 'inline',
+    required: false,
+    type: String,
+    description: 'Pass 1 to open a PDF in the browser instead of downloading it. Ignored for images.',
+  })
   @Public()
   @Get(':publicId')
-  async streamOriginal(@Param('publicId') publicId: string, @Req() req: RequestContext, @Res() res: Response): Promise<void> {
+  async streamOriginal(
+    @Param('publicId') publicId: string,
+    @Query() query: Record<string, unknown>,
+    @Req() req: RequestContext,
+    @Res() res: Response,
+  ): Promise<void> {
     const asset = await this.mediaService.findByPublicId(publicId);
     if (!asset) throw new NotFoundException();
 
@@ -59,7 +72,11 @@ export class FilesController {
       void this.mediaService.incrementDownloadCount(publicId);
     }
 
-    this.sendFile(res, asset.storageKey, asset.mimeType, asset.kind === 'pdf', isPrivate === 'allow-private');
+    // docs/41 §3.6: a PDF downloads by default; `?inline=1` (the post page's
+    // "View" button, opened in a new tab) shows it in the browser instead.
+    // Only PDFs have a disposition at all — an image is shown inline anyway.
+    const disposition = asset.kind !== 'pdf' ? null : readString(query, 'inline') === '1' ? 'inline' : 'attachment';
+    this.sendFile(res, asset.storageKey, asset.mimeType, disposition, isPrivate === 'allow-private', `${publicId}.pdf`);
   }
 
   @Public()
@@ -79,7 +96,7 @@ export class FilesController {
     const found = await this.mediaService.findVariant(asset.id, variant);
     if (!found) throw new NotFoundException();
 
-    this.sendFile(res, found.storageKey, 'image/webp', false, isPrivate === 'allow-private');
+    this.sendFile(res, found.storageKey, 'image/webp', null, isPrivate === 'allow-private');
   }
 
   /**
@@ -96,12 +113,28 @@ export class FilesController {
     return 'deny';
   }
 
-  private sendFile(res: Response, storageKey: string, mimeType: string, asAttachment: boolean, isPrivate: boolean): void {
+  private sendFile(
+    res: Response,
+    storageKey: string,
+    mimeType: string,
+    disposition: 'attachment' | 'inline' | null,
+    isPrivate: boolean,
+    pdfFilename?: string,
+  ): void {
     res.setHeader('Content-Type', mimeType);
     res.setHeader('Cache-Control', isPrivate ? 'private, no-store' : 'public, max-age=31536000, immutable');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    if (asAttachment) {
-      res.setHeader('Content-Disposition', 'attachment');
+    if (disposition) {
+      // The filename is the asset's public id, never `original_name`, which is
+      // deliberately not public (B0-0).
+      res.setHeader('Content-Disposition', pdfFilename ? `${disposition}; filename="${pdfFilename}"` : disposition);
+    }
+    if (disposition === 'inline') {
+      // main.ts's helmet CSP (`object-src 'none'`, `default-src 'self'`) is meant
+      // for API responses and blocks browsers' built-in PDF viewers. A PDF
+      // response is never rendered as HTML (nosniff above), so drop the policy
+      // for this response only.
+      res.removeHeader('Content-Security-Policy');
     }
     const stream = createReadStream(path.join(this.env.STORAGE_ROOT, storageKey));
     stream.on('error', () => {

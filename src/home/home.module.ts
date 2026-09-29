@@ -13,6 +13,8 @@ import { LibraryItem } from '../database/entities/library-item.entity.js';
 import { Document } from '../database/entities/document.entity.js';
 import { Meeting } from '../database/entities/meeting.entity.js';
 import { BodyMember } from '../database/entities/body-member.entity.js';
+import { BeneficiaryPost } from '../database/entities/beneficiary-post.entity.js';
+import { BeneficiariesModule } from '../beneficiaries/beneficiaries.module.js';
 import { HomeService } from './home.service.js';
 import { HomeController } from './home.controller.js';
 
@@ -31,8 +33,10 @@ import { HomeController } from './home.controller.js';
       Document,
       Meeting,
       BodyMember,
+      BeneficiaryPost,
     ]),
     CacheModule,
+    BeneficiariesModule,
   ],
   controllers: [HomeController],
   providers: [HomeService],

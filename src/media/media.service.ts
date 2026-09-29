@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileTypeFromBuffer } from 'file-type';
 import { MediaAsset, type MediaAssetKind } from '../database/entities/media-asset.entity.js';
 import { MediaVariant } from '../database/entities/media-variant.entity.js';
-import { generateWebpVariants } from './image-pipeline.js';
+import { generateWebpVariants, sanitizeImageOriginal } from './image-pipeline.js';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
@@ -21,12 +21,16 @@ import { CacheService } from '../cache/cache.service.js';
  * home), documents/body-members/doc-categories/meetings/governance-bodies
  * (governance, home), posts (home, news), products/partners/channels/stats/
  * about-items (home), and the hand-written meeting-attachments controller
- * (governance). Tagging the memo with all four therefore covers every one
- * of the nine FK owners `isPubliclyReadable`'s query itself enumerates —
+ * (governance), beneficiary posts and their attachments (beneficiaries, home).
+ * Tagging the memo with all five therefore covers every one
+ * of the eleven FK owners `isPubliclyReadable`'s query itself enumerates —
  * whichever owning row's publish state actually changed, one of its
  * collection's existing purge points invalidates this memo for free.
  */
-const ASSET_PUBLIC_MEMO_TAGS = ['home', 'news', 'governance', 'library'];
+const ASSET_PUBLIC_MEMO_TAGS = ['home', 'news', 'governance', 'library', 'beneficiaries'];
+
+/** One `?` per asset-id reference in the two ownership queries below (library_items counts twice). */
+const OWNER_QUERY_PARAMS = 12;
 
 // FR-F-02 governs (your decision) — 20 MB is the outer multipart body guard
 // (main.ts / multer limits); these are the real per-kind limits checked
@@ -103,7 +107,21 @@ export class MediaService {
 
     const ext = detected!.ext;
     const storageKey = `${dir}/${publicId}.${ext}`;
-    await writeFile(path.join(this.env.STORAGE_ROOT, storageKey), buffer);
+
+    // What we store and serve as "the original". For images that is the
+    // re-encoded, EXIF-free, upright copy (sanitizeImageOriginal); the
+    // checksum above stays on the raw upload so re-uploading the same file
+    // still dedups. H4: the pixel-limit error can surface here first.
+    let stored = buffer;
+    if (kind === 'image') {
+      try {
+        stored = await sanitizeImageOriginal(buffer, ext);
+      } catch (err) {
+        this.rethrowPixelLimit(err);
+        throw err;
+      }
+    }
+    await writeFile(path.join(this.env.STORAGE_ROOT, storageKey), stored);
 
     let widthPx: number | null = null;
     let heightPx: number | null = null;
@@ -112,22 +130,12 @@ export class MediaService {
     if (kind === 'image') {
       let pipelineResult: Awaited<ReturnType<typeof generateWebpVariants>>;
       try {
-        pipelineResult = await generateWebpVariants(buffer);
+        pipelineResult = await generateWebpVariants(stored);
       } catch (err) {
-        // H4: sharp's own limitInputPixels guard (image-pipeline.ts) throws
-        // a plain Error with this exact message. Surfaced as a typed 422 —
-        // an editor scanning a poster at high DPI needs to know to
-        // downscale, not receive a generic 500. The original was already
-        // written to disk above; clean it up so a rejected upload doesn't
-        // orphan it.
-        if (err instanceof Error && err.message === 'Input image exceeds pixel limit') {
-          await this.deleteFile(storageKey);
-          throw new ProblemException(
-            422,
-            ErrorCode.VALIDATION_FAILED,
-            'Image is too large to process (over the 50-megapixel limit) — please downscale it and try again.',
-          );
-        }
+        // The original was already written to disk above; clean it up so a
+        // rejected upload doesn't orphan it.
+        if (this.isPixelLimitError(err)) await this.deleteFile(storageKey);
+        this.rethrowPixelLimit(err);
         throw err;
       }
 
@@ -152,7 +160,7 @@ export class MediaService {
         publicId,
         kind,
         mimeType: detected!.mime,
-        sizeBytes: buffer.length,
+        sizeBytes: stored.length,
         originalName,
         storageKey,
         checksumSha256: checksum,
@@ -173,6 +181,25 @@ export class MediaService {
     }
 
     return { asset, wasExisting: false };
+  }
+
+  private isPixelLimitError(err: unknown): boolean {
+    return err instanceof Error && err.message === 'Input image exceeds pixel limit';
+  }
+
+  /**
+   * H4: sharp's own limitInputPixels guard (image-pipeline.ts) throws a plain
+   * Error with this exact message. Surfaced as a typed 422 — an editor
+   * scanning a poster at high DPI needs to know to downscale, not receive a
+   * generic 500. Returns normally for any other error so the caller rethrows it.
+   */
+  private rethrowPixelLimit(err: unknown): void {
+    if (!this.isPixelLimitError(err)) return;
+    throw new ProblemException(
+      422,
+      ErrorCode.VALIDATION_FAILED,
+      'Image is too large to process (over the 50-megapixel limit) — please downscale it and try again.',
+    );
   }
 
   async findByPublicId(publicId: string): Promise<MediaAsset | null> {
@@ -220,7 +247,7 @@ export class MediaService {
    * and permanently by anyone who obtained the UUID, and `sendFile` set a
    * one-year immutable cache header on it.
    *
-   * Same nine-FK enumeration as `findUsages`, but as an existence check
+   * Same eleven-FK enumeration as `findUsages`, but as an existence check
    * joined to each owning row's `is_published` rather than a usage list —
    * an asset is publicly readable only if at least one row referencing it
    * is itself published. `meeting_attachments` has no publish flag of its
@@ -233,10 +260,10 @@ export class MediaService {
    * boolean memo store. `files.controller.ts`'s two routes are
    * `@SkipThrottle()`d as the hottest read path in the API (B1-1); without
    * this, every `/files/:publicId/:variant` request ran three queries where
-   * it used to run two — `findByPublicId` + this ten-branch UNION +
+   * it used to run two — `findByPublicId` + this eleven-branch UNION +
    * `findVariant` — and a single twenty-cover page multiplied that into
    * sixty queries and twenty unions. See ASSET_PUBLIC_MEMO_TAGS above for
-   * why those four tags are enough to have this invalidated by every
+   * why those five tags are enough to have this invalidated by every
    * owning collection's existing purge. The H5 smoke case already proves
    * the invalidation end-to-end: it caches a `false` for an unpublished
    * asset, publishes the owning row, and requires the very next anonymous
@@ -270,8 +297,10 @@ export class MediaService {
          UNION ALL SELECT 1 FROM body_members WHERE photo_asset_id = ? AND is_published = 1
          UNION ALL SELECT 1 FROM channels WHERE icon_asset_id = ? AND is_published = 1
          UNION ALL SELECT 1 FROM meeting_attachments ma JOIN meetings m ON m.id = ma.meeting_id WHERE ma.asset_id = ? AND m.is_published = 1
+         UNION ALL SELECT 1 FROM beneficiary_posts WHERE cover_asset_id = ? AND is_published = 1
+         UNION ALL SELECT 1 FROM beneficiary_post_attachments ba JOIN beneficiary_posts bp ON bp.id = ba.post_id WHERE ba.asset_id = ? AND bp.is_published = 1
        ) AS isPublic`,
-      [assetId, assetId, assetId, assetId, assetId, assetId, assetId, assetId, assetId, assetId],
+      Array<string>(OWNER_QUERY_PARAMS).fill(assetId),
     );
     return Number(row?.isPublic) === 1;
   }
@@ -301,9 +330,10 @@ export class MediaService {
   }
 
   /**
-   * Every FK with ON DELETE RESTRICT pointing at media_assets, all nine
+   * Every FK with ON DELETE RESTRICT pointing at media_assets, all eleven
    * tables (12-database.md §5 — the conformance pass added channels and
-   * meeting_attachments, the two that get forgotten). ER_ROW_IS_REFERENCED_2
+   * meeting_attachments, the two that get forgotten; beneficiary_posts and
+   * beneficiary_post_attachments joined them with migrations 006/007). ER_ROW_IS_REFERENCED_2
    * (trap 3) is the backstop this query exists to make unnecessary; the
    * global filter still maps it if some future write path bypasses this.
    */
@@ -318,8 +348,11 @@ export class MediaService {
        UNION ALL SELECT 'members',    id, name_ar  FROM body_members WHERE photo_asset_id = ?
        UNION ALL SELECT 'channels',   id, label_ar FROM channels   WHERE icon_asset_id = ?
        UNION ALL SELECT 'meeting_attachments', meeting_id, CAST(id AS CHAR)
-                        FROM meeting_attachments WHERE asset_id = ?`,
-      [assetId, assetId, assetId, assetId, assetId, assetId, assetId, assetId, assetId, assetId],
+                        FROM meeting_attachments WHERE asset_id = ?
+       UNION ALL SELECT 'beneficiary_posts', id, title_ar FROM beneficiary_posts WHERE cover_asset_id = ?
+       UNION ALL SELECT 'beneficiary_post_attachments', bp.id, bp.title_ar
+                        FROM beneficiary_post_attachments ba JOIN beneficiary_posts bp ON bp.id = ba.post_id WHERE ba.asset_id = ?`,
+      Array<string>(OWNER_QUERY_PARAMS).fill(assetId),
     );
     return rows;
   }
