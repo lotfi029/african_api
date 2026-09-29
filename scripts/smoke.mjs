@@ -17,6 +17,7 @@ import { crc32 } from 'node:zlib';
 import { createHash, randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import mysql from 'mysql2/promise';
+import { createApiClient } from './lib/api-client.mjs';
 
 const PORT = process.env.PORT ?? '3900';
 const BASE = `http://localhost:${PORT}/api/v1`;
@@ -58,41 +59,16 @@ function uniquePng() {
 // `session` parameter to it without every call site changing.
 let admin = { cookie: '', csrfToken: '' };
 
-async function api(method, path, { body, session = admin } = {}) {
-  const headers = { Cookie: session.cookie };
-  if (method !== 'GET') headers['X-CSRF-Token'] = session.csrfToken;
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+// The session handling itself lives in scripts/lib/api-client.mjs, shared with
+// prod-smoke-041.mjs (doc 43 T4); these wrappers keep every call site here
+// unchanged, including `session` defaulting to `admin`.
+const client = createApiClient({ origin: `http://localhost:${PORT}` });
 
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  let parsed;
-  try {
-    parsed = text ? JSON.parse(text) : undefined;
-  } catch {
-    parsed = text;
-  }
-  return { status: res.status, body: parsed };
+function api(method, path, { body, session = admin } = {}) {
+  return client.api(method, path, { body, session });
 }
 
-async function loginAs(email, password) {
-  const res = await fetch(`${BASE}/admin/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`login failed: ${res.status} ${text}`);
-  const setCookie = res.headers.get('set-cookie');
-  if (!setCookie) throw new Error('login did not set a session cookie');
-  const cookie = setCookie.split(';')[0];
-  const csrfToken = JSON.parse(text).csrfToken;
-  if (!csrfToken) throw new Error('login response carried no csrfToken');
-  return { cookie, csrfToken };
-}
+const loginAs = client.loginAs;
 
 // /admin/auth/login carries its own @Throttle (5/min per IP, independent of
 // AuthService's per-email limiter — see M1/5.2's comment). Across a full
@@ -1241,17 +1217,8 @@ function uniquePdf() {
   return Buffer.from(`%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n% smoke:${Date.now()}:${Math.random()}\n`, 'ascii');
 }
 
-async function uploadBuffer(buffer, name, mime, session = admin) {
-  const form = new FormData();
-  form.append('file', new Blob([buffer], { type: mime }), name);
-  const res = await fetch(`${BASE}/admin/media`, {
-    method: 'POST',
-    headers: { Cookie: session.cookie, 'X-CSRF-Token': session.csrfToken },
-    body: form,
-  });
-  const json = await res.json();
-  if (!res.ok) throw new Error(`upload failed: ${res.status} ${JSON.stringify(json)}`);
-  return json;
+function uploadBuffer(buffer, name, mime, session = admin) {
+  return client.upload(buffer, name, mime, session);
 }
 
 const uploadPdf = () => uploadBuffer(uniquePdf(), `smoke-${Date.now()}.pdf`, 'application/pdf');
