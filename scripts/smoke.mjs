@@ -1961,6 +1961,53 @@ test('docs/41 §3.5: a post needs text or an attachment before publishing; bad r
   }
 });
 
+test('docs/41 §3.5 (doc 43 T2): concurrent attachment writes on one post are serialised — no race past the last-attachment rule or the limit', async () => {
+  // Two editors detaching a text-less published post's last two attachments
+  // at the same moment: both used to see "2 left" and both succeed, leaving a
+  // live, empty page. The post row is now locked, so exactly one wins.
+  const MAX_ATTACHMENTS = 20; // MAX_ATTACHMENTS_PER_POST
+  const post = await createBeneficiary({ bodyAr: null });
+  try {
+    const attached = [];
+    for (let i = 0; i < 2; i++) {
+      const img = await uploadAltImage();
+      const res = await api('POST', `/admin/beneficiaries/${post.id}/attachments`, { body: { assetId: img.id } });
+      assert(res.status === 201, `attach failed: ${res.status}`);
+      attached.push(res.body.id);
+    }
+    let res = await api('PATCH', `/admin/beneficiaries/${post.id}/publish`, { body: { isPublished: true } });
+    assert(res.status === 200, `publish failed: ${res.status}`);
+
+    const results = await Promise.all(attached.map((id) => api('DELETE', `/admin/beneficiaries/${post.id}/attachments/${id}`)));
+    const statuses = results.map((r) => r.status).sort();
+    assert(statuses[0] === 200 && statuses[1] === 409, `expected exactly one 200 and one 409, got ${statuses.join(', ')}`);
+    const blocked = results.find((r) => r.status === 409);
+    assert(blocked.body.code === 'PUBLISH_BLOCKED' && blocked.body.field === 'attachments', `the loser must get PUBLISH_BLOCKED/attachments, got ${JSON.stringify(blocked.body)}`);
+    const left = await api('GET', `/admin/beneficiaries/${post.id}/attachments`);
+    assert(left.status === 200 && left.body.length === 1, `the post must end with one attachment, got ${left.body?.length}`);
+
+    // Same lock on the attach side: two attaches racing for the 20th slot.
+    await api('PATCH', `/admin/beneficiaries/${post.id}/publish`, { body: { isPublished: false } });
+    for (let i = 1; i < MAX_ATTACHMENTS - 1; i++) {
+      const img = await uploadAltImage();
+      res = await api('POST', `/admin/beneficiaries/${post.id}/attachments`, { body: { assetId: img.id } });
+      assert(res.status === 201, `attach ${i} failed: ${res.status}`);
+    }
+    const [a, b] = [await uploadAltImage(), await uploadAltImage()];
+    const racing = await Promise.all([a, b].map((img) => api('POST', `/admin/beneficiaries/${post.id}/attachments`, { body: { assetId: img.id } })));
+    const attachStatuses = racing.map((r) => r.status).sort();
+    assert(attachStatuses[0] === 201 && attachStatuses[1] === 409, `expected one 201 and one 409 at the limit, got ${attachStatuses.join(', ')}`);
+    assert(racing.find((r) => r.status === 409).body.code === 'ATTACHMENT_LIMIT', 'the loser must get ATTACHMENT_LIMIT');
+    const full = await api('GET', `/admin/beneficiaries/${post.id}/attachments`);
+    assert(full.body.length === MAX_ATTACHMENTS, `the post must end with exactly ${MAX_ATTACHMENTS} attachments, got ${full.body.length}`);
+    const orders = new Set(full.body.map((x) => x.sortOrder));
+    assert(orders.size === MAX_ATTACHMENTS, 'every attachment must have its own sort order');
+  } finally {
+    await api('PATCH', `/admin/beneficiaries/${post.id}/publish`, { body: { isPublished: false } });
+    await api('DELETE', `/admin/beneficiaries/${post.id}`);
+  }
+});
+
 test('docs/41 §3.5: at most 20 attachments per post', async () => {
   const post = await createBeneficiary();
   try {
