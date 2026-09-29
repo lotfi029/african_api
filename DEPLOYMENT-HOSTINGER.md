@@ -108,6 +108,13 @@ failure part-way. Every future bundle carries the same header block: read-only
 queries that show what is already applied, and which section to start from for
 each outcome.
 
+`scripts/darafrica-production-008.sql` (the site rename to «جمعية الدعوة
+والتعليم باللغات الأفريقية») is the exception: data only, so it is
+re-runnable and independent of any API deploy. It updates seeded text — mail
+sender names, three mail templates, the library gate title — only where the
+row still holds the original seeded wording; anything an admin already edited
+in the dashboard stays as it is. Its header lists the verification queries.
+
 Remote MySQL is enabled on this database, so the import can also be run from a
 developer machine — see §3.1. That is the better route: phpMyAdmin reports a
 partial import as a success, and the checks that matter here (collation,
