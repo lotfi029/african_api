@@ -160,7 +160,9 @@ async function withDb(fn) {
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,
-    charset: 'utf8mb4_0900_ai_ci',
+    // Same collation as src/database/database.module.ts, the single source of
+    // truth; 0900_ai_ci (used here until doc 43) does not exist on MariaDB 10.11.
+    charset: 'utf8mb4_unicode_ci',
   });
   try {
     return await fn(conn);
@@ -2058,7 +2060,16 @@ test('docs/41 §3: uploads drop EXIF (GPS) and bake in orientation', async () =>
 
 // ---------------------------------------------------------------------------
 
+// Doc 43 T1: withDb() writes and deletes rows directly (auth_tokens,
+// redirects, …), so the database behind it must be a local one. The API is
+// always localhost, but DB_HOST comes from .env — which on 29 Sep 2026 pointed
+// at production on a dev machine. Same set as db-reset.mjs.
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
 async function main() {
+  if (!LOCAL_HOSTS.has(process.env.DB_HOST ?? '')) {
+    throw new Error(`Refusing to run against a non-local DB_HOST (${process.env.DB_HOST}). The smoke suite writes to the database directly.`);
+  }
   if (!EMAIL || !PASSWORD) {
     throw new Error('BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD must be set (see .env)');
   }

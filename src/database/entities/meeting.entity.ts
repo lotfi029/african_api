@@ -1,6 +1,7 @@
 import { Check, Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, Unique, UpdateDateColumn } from 'typeorm';
 import { GovernanceBody } from './governance-body.entity.js';
 import { MediaAsset } from './media-asset.entity.js';
+import { MEETING_YEAR_AS_EXPRESSION } from '../meeting-year.expression.js';
 
 /** اجتماعات الجمعية العمومية / مجلس الإدارة */
 @Entity('meetings')
@@ -84,22 +85,17 @@ export class Meeting {
     // information_schema.COLUMNS.IS_NULLABLE).
     nullable: true,
     generatedType: 'STORED',
-    // Matched to the server's own normalized echo of the expression
-    // (information_schema.COLUMNS.GENERATION_EXPRESSION) — the server
-    // lowercases the function name and backtick-quotes the column reference
-    // when it stores a generated column, regardless of how the original DDL
-    // wrote it.
-    //
     // Was date_format(`held_on`,_utf8mb4'%Y') until the MariaDB port
     // (20 Sep 2026): MariaDB refuses DATE_FORMAT in a generated column at
     // all (ERROR 1901 — it depends on lc_time_names, so MariaDB treats it as
-    // non-deterministic). The value below is MariaDB 10.11.14's verbatim
-    // echo, read back from information_schema after a real import.
+    // non-deterministic). The string lives in meeting-year.expression.ts,
+    // shared with scripts/migrate.mjs — see there for why TypeORM compares it
+    // with typeorm_metadata rather than with the server's own echo.
     //
-    // If this ever disagrees with the server, `npm run schema:check` fails
-    // and nothing at runtime does — synchronize is off (D-02), so TypeORM
-    // never consults this at boot.
-    asExpression: 'cast(year(`held_on`) as char(4) charset utf8mb4)',
+    // If the two ever disagree, `npm run schema:check` fails and nothing at
+    // runtime does — synchronize is off (D-02), so TypeORM never consults
+    // this at boot.
+    asExpression: MEETING_YEAR_AS_EXPRESSION,
     insert: false,
     update: false,
   })
