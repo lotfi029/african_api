@@ -2,13 +2,14 @@
 // Applies scripts/darafrica-production-import.sql to a remote MariaDB, and
 // verifies the result.
 //
-// Why this exists rather than `npm run migrate`: migrate.mjs connects with
-// charset utf8mb4_0900_ai_ci and hardcodes MySQL 8's normalisation of the
-// meetings.meeting_year expression. Neither exists on MariaDB, which is what
-// Hostinger runs (DEPLOYMENT-HOSTINGER.md §1.3). darafrica-production-import.sql
-// is the ported one-shot equivalent; this script is just a runner for it that
-// reports errors properly and then checks the header's own verification
-// queries instead of trusting a green tick.
+// Why this exists rather than `npm run migrate`: migrate.mjs is for local
+// databases (it refuses a remote DB_HOST since doc 43), and npm cannot run on
+// Hostinger itself (DEPLOYMENT-HOSTINGER.md §1.4). Until doc 43 migrate.mjs
+// also connected with MySQL 8's utf8mb4_0900_ai_ci, which MariaDB 10.11 does
+// not have. darafrica-production-import.sql is the ported one-shot
+// equivalent; this script is just a runner for it that reports errors
+// properly and then checks the header's own verification queries instead of
+// trusting a green tick.
 //
 // It talks to the database over the remote connection, so it runs from a
 // developer machine, not from the server. Hostinger shared hosting gives no
@@ -29,7 +30,7 @@
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
 
@@ -91,7 +92,7 @@ async function verify(connection) {
 
   // Collation is the one that fails quietly: text reads back fine, but any
   // query mixing a literal with a column (MediaService.findUsages()'s
-  // nine-table UNION) dies with "Illegal mix of collations", so asset
+  // eleven-owner UNION) dies with "Illegal mix of collations", so asset
   // deletion breaks and nothing else does.
   const [wrongCollation] = await connection.query(
     `SELECT TABLE_NAME AS name, TABLE_COLLATION AS collation_name
@@ -123,27 +124,34 @@ async function verify(connection) {
     check('languages seeded', Number(n) > 0, `${n} rows`);
   }
 
-  // typeorm_metadata must hold this server's OWN normalisation of the
-  // generated-column expression, not another server's. Only `npm run
-  // schema:check` reads it (synchronize is off), so a mismatch is a warning,
-  // not a broken deploy — but it is exactly the sort of thing that wastes an
-  // afternoon later.
-  const [genRows] = await connection.query(
-    `SELECT GENERATION_EXPRESSION AS expr FROM information_schema.COLUMNS
-      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'meetings' AND COLUMN_NAME = 'meeting_year'`,
-  );
-  if (genRows.length) {
-    const actual = genRows[0].expr;
+  // typeorm_metadata must hold the entity's own asExpression
+  // (src/database/meeting-year.expression.ts) — the string schema:check
+  // compares it with — not the server's echo (see migrate.mjs, doc 43 T1).
+  // Only `npm run schema:check` reads it (synchronize is off), so a mismatch
+  // is a warning, not a broken deploy — but it is exactly the sort of thing
+  // that wastes an afternoon later.
+  if (names.includes('typeorm_metadata')) {
+    const expected = await meetingYearExpression();
     const [metaRows] = await connection.query(
       `SELECT \`value\` AS value FROM typeorm_metadata
         WHERE \`type\` = 'GENERATED_COLUMN' AND \`table\` = 'meetings' AND \`name\` = 'meeting_year'`,
     );
     const recorded = metaRows.length ? metaRows[0].value : '(no row)';
     check(
-      'typeorm_metadata matches the server\'s generated-column expression',
-      recorded === actual,
-      recorded === actual ? undefined : `recorded "${recorded}", server says "${actual}"`,
+      'typeorm_metadata holds the entity\'s generated-column expression',
+      recorded === expected,
+      recorded === expected ? undefined : `recorded "${recorded}", entity says "${expected}"`,
     );
+  }
+}
+
+async function meetingYearExpression() {
+  const file = path.join(__dirname, '..', 'dist', 'database', 'meeting-year.expression.js');
+  try {
+    return (await import(pathToFileURL(file).href)).MEETING_YEAR_AS_EXPRESSION;
+  } catch (err) {
+    if (err.code !== 'ERR_MODULE_NOT_FOUND') throw err;
+    throw new Error('dist/database/meeting-year.expression.js not found — run `npm run build` first.');
   }
 }
 

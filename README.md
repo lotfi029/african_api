@@ -99,6 +99,23 @@ per-build directory, MariaDB collation, why `npm run migrate` cannot run
 there), the full environment variable set, and how to verify a deploy rather
 than assume it worked.
 
+### Database and deployment scripts
+
+Local ones refuse a non-local `DB_HOST`; production ones read
+`.env.production.local`, never `.env`.
+
+| Script | What it does |
+|---|---|
+| `npm run migrate` | Applies pending `migrations/*.sql` to the local database (build first; `migrations/dev/` only for a local host). |
+| `npm run db:reset` | Drops and recreates the local database, then migrates it. |
+| `npm run schema:check` | Diffs the entities against the live schema (build first); clean on MySQL 8 and MariaDB. |
+| `npm run smoke` | End-to-end suite against the running local API (`SMOKE_ONLY=<regex>` to filter). |
+| `npm run db:prod:verify` | Read-only check of the first production schema import. |
+| `npm run db:prod:verify-041` | Read-only check of a deployment against docs/41 — run after every schema deploy. |
+| `npm run db:prod:audit-content` | Read-only report of published test/fixture content (writes `docs/43a-…md`). |
+| `npm run smoke:prod:041` | **Writes**: one full Beneficiaries round-trip on a deployment, then cleans up (`CONFIRM_PROD_WRITE=yes`). |
+| `npm run media:backfill-sanitize` | Strips EXIF from pre-fix image originals in a downloaded `STORAGE_ROOT` copy (dry run unless `--apply`). |
+
 ## Observability
 
 In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.

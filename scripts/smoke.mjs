@@ -17,6 +17,7 @@ import { crc32 } from 'node:zlib';
 import { createHash, randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import mysql from 'mysql2/promise';
+import { createApiClient } from './lib/api-client.mjs';
 
 const PORT = process.env.PORT ?? '3900';
 const BASE = `http://localhost:${PORT}/api/v1`;
@@ -58,41 +59,16 @@ function uniquePng() {
 // `session` parameter to it without every call site changing.
 let admin = { cookie: '', csrfToken: '' };
 
-async function api(method, path, { body, session = admin } = {}) {
-  const headers = { Cookie: session.cookie };
-  if (method !== 'GET') headers['X-CSRF-Token'] = session.csrfToken;
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+// The session handling itself lives in scripts/lib/api-client.mjs, shared with
+// prod-smoke-041.mjs (doc 43 T4); these wrappers keep every call site here
+// unchanged, including `session` defaulting to `admin`.
+const client = createApiClient({ origin: `http://localhost:${PORT}` });
 
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  let parsed;
-  try {
-    parsed = text ? JSON.parse(text) : undefined;
-  } catch {
-    parsed = text;
-  }
-  return { status: res.status, body: parsed };
+function api(method, path, { body, session = admin } = {}) {
+  return client.api(method, path, { body, session });
 }
 
-async function loginAs(email, password) {
-  const res = await fetch(`${BASE}/admin/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`login failed: ${res.status} ${text}`);
-  const setCookie = res.headers.get('set-cookie');
-  if (!setCookie) throw new Error('login did not set a session cookie');
-  const cookie = setCookie.split(';')[0];
-  const csrfToken = JSON.parse(text).csrfToken;
-  if (!csrfToken) throw new Error('login response carried no csrfToken');
-  return { cookie, csrfToken };
-}
+const loginAs = client.loginAs;
 
 // /admin/auth/login carries its own @Throttle (5/min per IP, independent of
 // AuthService's per-email limiter — see M1/5.2's comment). Across a full
@@ -160,7 +136,9 @@ async function withDb(fn) {
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,
-    charset: 'utf8mb4_0900_ai_ci',
+    // Same collation as src/database/database.module.ts, the single source of
+    // truth; 0900_ai_ci (used here until doc 43) does not exist on MariaDB 10.11.
+    charset: 'utf8mb4_unicode_ci',
   });
   try {
     return await fn(conn);
@@ -1239,17 +1217,8 @@ function uniquePdf() {
   return Buffer.from(`%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n% smoke:${Date.now()}:${Math.random()}\n`, 'ascii');
 }
 
-async function uploadBuffer(buffer, name, mime, session = admin) {
-  const form = new FormData();
-  form.append('file', new Blob([buffer], { type: mime }), name);
-  const res = await fetch(`${BASE}/admin/media`, {
-    method: 'POST',
-    headers: { Cookie: session.cookie, 'X-CSRF-Token': session.csrfToken },
-    body: form,
-  });
-  const json = await res.json();
-  if (!res.ok) throw new Error(`upload failed: ${res.status} ${JSON.stringify(json)}`);
-  return json;
+function uploadBuffer(buffer, name, mime, session = admin) {
+  return client.upload(buffer, name, mime, session);
 }
 
 const uploadPdf = () => uploadBuffer(uniquePdf(), `smoke-${Date.now()}.pdf`, 'application/pdf');
@@ -1959,6 +1928,53 @@ test('docs/41 §3.5: a post needs text or an attachment before publishing; bad r
   }
 });
 
+test('docs/41 §3.5 (doc 43 T2): concurrent attachment writes on one post are serialised — no race past the last-attachment rule or the limit', async () => {
+  // Two editors detaching a text-less published post's last two attachments
+  // at the same moment: both used to see "2 left" and both succeed, leaving a
+  // live, empty page. The post row is now locked, so exactly one wins.
+  const MAX_ATTACHMENTS = 20; // MAX_ATTACHMENTS_PER_POST
+  const post = await createBeneficiary({ bodyAr: null });
+  try {
+    const attached = [];
+    for (let i = 0; i < 2; i++) {
+      const img = await uploadAltImage();
+      const res = await api('POST', `/admin/beneficiaries/${post.id}/attachments`, { body: { assetId: img.id } });
+      assert(res.status === 201, `attach failed: ${res.status}`);
+      attached.push(res.body.id);
+    }
+    let res = await api('PATCH', `/admin/beneficiaries/${post.id}/publish`, { body: { isPublished: true } });
+    assert(res.status === 200, `publish failed: ${res.status}`);
+
+    const results = await Promise.all(attached.map((id) => api('DELETE', `/admin/beneficiaries/${post.id}/attachments/${id}`)));
+    const statuses = results.map((r) => r.status).sort();
+    assert(statuses[0] === 200 && statuses[1] === 409, `expected exactly one 200 and one 409, got ${statuses.join(', ')}`);
+    const blocked = results.find((r) => r.status === 409);
+    assert(blocked.body.code === 'PUBLISH_BLOCKED' && blocked.body.field === 'attachments', `the loser must get PUBLISH_BLOCKED/attachments, got ${JSON.stringify(blocked.body)}`);
+    const left = await api('GET', `/admin/beneficiaries/${post.id}/attachments`);
+    assert(left.status === 200 && left.body.length === 1, `the post must end with one attachment, got ${left.body?.length}`);
+
+    // Same lock on the attach side: two attaches racing for the 20th slot.
+    await api('PATCH', `/admin/beneficiaries/${post.id}/publish`, { body: { isPublished: false } });
+    for (let i = 1; i < MAX_ATTACHMENTS - 1; i++) {
+      const img = await uploadAltImage();
+      res = await api('POST', `/admin/beneficiaries/${post.id}/attachments`, { body: { assetId: img.id } });
+      assert(res.status === 201, `attach ${i} failed: ${res.status}`);
+    }
+    const [a, b] = [await uploadAltImage(), await uploadAltImage()];
+    const racing = await Promise.all([a, b].map((img) => api('POST', `/admin/beneficiaries/${post.id}/attachments`, { body: { assetId: img.id } })));
+    const attachStatuses = racing.map((r) => r.status).sort();
+    assert(attachStatuses[0] === 201 && attachStatuses[1] === 409, `expected one 201 and one 409 at the limit, got ${attachStatuses.join(', ')}`);
+    assert(racing.find((r) => r.status === 409).body.code === 'ATTACHMENT_LIMIT', 'the loser must get ATTACHMENT_LIMIT');
+    const full = await api('GET', `/admin/beneficiaries/${post.id}/attachments`);
+    assert(full.body.length === MAX_ATTACHMENTS, `the post must end with exactly ${MAX_ATTACHMENTS} attachments, got ${full.body.length}`);
+    const orders = new Set(full.body.map((x) => x.sortOrder));
+    assert(orders.size === MAX_ATTACHMENTS, 'every attachment must have its own sort order');
+  } finally {
+    await api('PATCH', `/admin/beneficiaries/${post.id}/publish`, { body: { isPublished: false } });
+    await api('DELETE', `/admin/beneficiaries/${post.id}`);
+  }
+});
+
 test('docs/41 §3.5: at most 20 attachments per post', async () => {
   const post = await createBeneficiary();
   try {
@@ -2058,7 +2074,16 @@ test('docs/41 §3: uploads drop EXIF (GPS) and bake in orientation', async () =>
 
 // ---------------------------------------------------------------------------
 
+// Doc 43 T1: withDb() writes and deletes rows directly (auth_tokens,
+// redirects, …), so the database behind it must be a local one. The API is
+// always localhost, but DB_HOST comes from .env — which on 29 Sep 2026 pointed
+// at production on a dev machine. Same set as db-reset.mjs.
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
 async function main() {
+  if (!LOCAL_HOSTS.has(process.env.DB_HOST ?? '')) {
+    throw new Error(`Refusing to run against a non-local DB_HOST (${process.env.DB_HOST}). The smoke suite writes to the database directly.`);
+  }
   if (!EMAIL || !PASSWORD) {
     throw new Error('BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD must be set (see .env)');
   }
