@@ -66,8 +66,8 @@ export class MailSettingsService {
       await transporter.sendMail({
         from: this.transport.fromHeader(settings, 'ar'),
         to,
-        subject: 'رسالة اختبار — Home African test message',
-        text: 'This is a test message sent from the Home African admin dashboard.',
+        subject: 'رسالة اختبار — test message',
+        text: "This is a test message sent from the Association for Da'wah and Education in African Languages admin dashboard.",
       });
       await this.recordTestResult(true, null);
       return { ok: true };

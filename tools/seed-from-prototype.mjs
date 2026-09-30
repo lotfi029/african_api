@@ -250,7 +250,7 @@ function buildMailSettings() {
   return [{
     id: 1, is_enabled: 0, driver: 'log', host: null, port: null, encryption: 'starttls',
     username: null, password_encrypted: null,
-    from_name_ar: 'البيت الأفريقي', from_name_en: 'Home African',
+    from_name_ar: 'جمعية الدعوة والتعليم باللغات الأفريقية', from_name_en: "Association for Da'wah and Education in African Languages",
     from_email: null, reply_to: null, notify_email: 'Info@homeafrican.com',
     last_test_at: null, last_test_ok: null, last_test_error: null, updated_by: null,
   }];
@@ -261,11 +261,11 @@ function buildMailTemplates() {
     {
       key: 'contact_ack',
       name_ar: 'تأكيد استلام رسالة التواصل', name_en: 'Contact acknowledgement',
-      subject_ar: 'شكرًا لتواصلك مع البيت الأفريقي', subject_en: 'Thank you for contacting Home African',
+      subject_ar: 'شكرًا لتواصلك مع جمعية الدعوة والتعليم باللغات الأفريقية', subject_en: "Thank you for contacting the Association for Da'wah and Education in African Languages",
       body_ar:
-        'مرحبًا {{name}}،\n\nشكرًا لتواصلك مع جمعية الدعوة والتعليم باللغات الأفريقية (البيت الأفريقي). لقد استلمنا رسالتك وسيقوم أحد أعضاء فريقنا بالرد عليك في أقرب وقت ممكن.\n\nمع خالص التقدير،\nفريق البيت الأفريقي',
+        'مرحبًا {{name}}،\n\nشكرًا لتواصلك مع جمعية الدعوة والتعليم باللغات الأفريقية. لقد استلمنا رسالتك وسيقوم أحد أعضاء فريقنا بالرد عليك في أقرب وقت ممكن.\n\nمع خالص التقدير،\nفريق جمعية الدعوة والتعليم باللغات الأفريقية',
       body_en:
-        "Hello {{name}},\n\nThank you for contacting Home African (the Association for Da'wah and Education in African Languages). We have received your message, and a member of our team will get back to you as soon as possible.\n\nWith appreciation,\nThe Home African Team",
+        "Hello {{name}},\n\nThank you for contacting the Association for Da'wah and Education in African Languages. We have received your message, and a member of our team will get back to you as soon as possible.\n\nWith appreciation,\nThe Association for Da'wah and Education in African Languages",
       variables: ['name'],
     },
     {
@@ -281,11 +281,11 @@ function buildMailTemplates() {
     {
       key: 'user_invite',
       name_ar: 'دعوة مستخدم جديد', name_en: 'User invitation',
-      subject_ar: 'دعوة للانضمام إلى لوحة تحكم البيت الأفريقي', subject_en: "You're invited to the Home African dashboard",
+      subject_ar: 'دعوة للانضمام إلى لوحة تحكم جمعية الدعوة والتعليم باللغات الأفريقية', subject_en: "You're invited to the Association for Da'wah and Education in African Languages dashboard",
       body_ar:
-        'مرحبًا {{name}}،\n\nدعاك {{inviter}} للانضمام كعضو فريق في لوحة تحكم موقع البيت الأفريقي. لإنشاء كلمة مرورك وتفعيل حسابك، يرجى الضغط على الرابط التالي خلال 48 ساعة:\n\n[{{link}}]({{link}})\n\nإذا لم تكن تتوقع هذه الدعوة، يمكنك تجاهل هذه الرسالة.',
+        'مرحبًا {{name}}،\n\nدعاك {{inviter}} للانضمام كعضو فريق في لوحة تحكم موقع جمعية الدعوة والتعليم باللغات الأفريقية. لإنشاء كلمة مرورك وتفعيل حسابك، يرجى الضغط على الرابط التالي خلال 48 ساعة:\n\n[{{link}}]({{link}})\n\nإذا لم تكن تتوقع هذه الدعوة، يمكنك تجاهل هذه الرسالة.',
       body_en:
-        "Hello {{name}},\n\n{{inviter}} has invited you to join the Home African dashboard as a team member. To set your password and activate your account, please follow this link within 48 hours:\n\n[{{link}}]({{link}})\n\nIf you weren't expecting this invitation, you can safely ignore this message.",
+        "Hello {{name}},\n\n{{inviter}} has invited you to join the Association for Da'wah and Education in African Languages dashboard as a team member. To set your password and activate your account, please follow this link within 48 hours:\n\n[{{link}}]({{link}})\n\nIf you weren't expecting this invitation, you can safely ignore this message.",
       variables: ['name', 'inviter', 'link'],
     },
     {
@@ -303,9 +303,9 @@ function buildMailTemplates() {
       name_ar: 'إيصال التبرع', name_en: 'Donation receipt',
       subject_ar: 'إيصال تبرعك — {{receiptNo}}', subject_en: 'Your donation receipt — {{receiptNo}}',
       body_ar:
-        'مرحبًا {{name}}،\n\nشكرًا لتبرعك الكريم بمبلغ {{amount}} ريال سعودي لـ{{target}}. نقدّر دعمك لرسالة البيت الأفريقي في الدعوة والتعليم باللغات الأفريقية.\n\n**رقم الإيصال:** {{receiptNo}}\n**التاريخ:** {{date}}\n\nبارك الله فيك.',
+        'مرحبًا {{name}}،\n\nشكرًا لتبرعك الكريم بمبلغ {{amount}} ريال سعودي لـ{{target}}. نقدّر دعمك لرسالة الجمعية في الدعوة والتعليم باللغات الأفريقية.\n\n**رقم الإيصال:** {{receiptNo}}\n**التاريخ:** {{date}}\n\nبارك الله فيك.',
       body_en:
-        "Hello {{name}},\n\nThank you for your generous donation of {{amount}} SAR to {{target}}. We appreciate your support of Home African's mission in da'wah and education in African languages.\n\n**Receipt number:** {{receiptNo}}\n**Date:** {{date}}\n\nMay God bless you.",
+        "Hello {{name}},\n\nThank you for your generous donation of {{amount}} SAR to {{target}}. We appreciate your support of the Association's mission in da'wah and education in African languages.\n\n**Receipt number:** {{receiptNo}}\n**Date:** {{date}}\n\nMay God bless you.",
       variables: ['name', 'amount', 'target', 'receiptNo', 'date'],
     },
   ].map((t) => ({

@@ -108,6 +108,13 @@ failure part-way. Every future bundle carries the same header block: read-only
 queries that show what is already applied, and which section to start from for
 each outcome.
 
+`scripts/darafrica-production-008.sql` (the site rename to «جمعية الدعوة
+والتعليم باللغات الأفريقية») is the exception: data only, so it is
+re-runnable and independent of any API deploy. It updates seeded text — mail
+sender names, three mail templates, the library gate title — only where the
+row still holds the original seeded wording; anything an admin already edited
+in the dashboard stays as it is. Its header lists the verification queries.
+
 **Never point a dev `.env` at this database.** On 29 Sep 2026 a developer
 `.env` held the production `DB_*` values next to `NODE_ENV=development`, and a
 plain `npm run migrate` loaded 005–007 **and** `003_dev_sample.sql` — the fake

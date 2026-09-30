@@ -8,8 +8,8 @@ import type { Env } from './config/env.js';
  */
 export function buildSwaggerConfig(env: Pick<Env, 'SESSION_COOKIE_NAME'>) {
   return new DocumentBuilder()
-    .setTitle('Home African API')
-    .setDescription('البيت الأفريقي / Home African — content and admin API')
+    .setTitle("Association for Da'wah and Education in African Languages — API")
+    .setDescription("جمعية الدعوة والتعليم باللغات الأفريقية / Association for Da'wah and Education in African Languages — content and admin API")
     .setVersion('1.0')
     .addCookieAuth(env.SESSION_COOKIE_NAME)
     // B3-1: main.ts's setGlobalPrefix('api/v1') was never reflected here —
