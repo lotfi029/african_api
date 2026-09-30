@@ -96,7 +96,9 @@ export class FilesController {
     const found = await this.mediaService.findVariant(asset.id, variant);
     if (!found) throw new NotFoundException();
 
-    this.sendFile(res, found.storageKey, 'image/webp', null, isPrivate === 'allow-private');
+    // Doc 45 §B1: a PDF's variants are its preview, which an editor can
+    // replace under the same URL — an hour's cache, not a year's immutable one.
+    this.sendFile(res, found.storageKey, 'image/webp', null, isPrivate === 'allow-private', undefined, asset.kind === 'pdf');
   }
 
   /**
@@ -120,9 +122,13 @@ export class FilesController {
     disposition: 'attachment' | 'inline' | null,
     isPrivate: boolean,
     pdfFilename?: string,
+    replaceable = false,
   ): void {
     res.setHeader('Content-Type', mimeType);
-    res.setHeader('Cache-Control', isPrivate ? 'private, no-store' : 'public, max-age=31536000, immutable');
+    res.setHeader(
+      'Cache-Control',
+      isPrivate ? 'private, no-store' : replaceable ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
+    );
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (disposition) {
       // The filename is the asset's public id, never `original_name`, which is

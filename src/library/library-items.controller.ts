@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Logger, Param, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Logger, Param, Patch, Post, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -6,7 +6,7 @@ import { CrudController } from '../common/crud/crud.factory.js';
 import { CacheService } from '../cache/cache.service.js';
 import { MediaService, MAX_IMAGE_BYTES } from '../media/media.service.js';
 import { LibraryItem, type LibraryItemType, type ProviderSourceType } from '../database/entities/library-item.entity.js';
-import { resolveProvider } from './providers/provider-resolver.js';
+import { resolveProvider, youtubeHqDefaultUrl, youtubeMaxResUrl } from './providers/provider-resolver.js';
 import { buildLibrarySearchText } from './search-text.js';
 import { generateUniqueSlug } from '../common/text/slugify.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
@@ -151,6 +151,47 @@ export class LibraryItemsController extends BaseLibraryItemsController {
       order: { checkedAt: 'DESC' },
       relations: { coverAsset: true },
     });
+  }
+
+  /**
+   * Doc 45 §B2: re-downloads the cover from the item's provider — for an item
+   * whose cover file is missing (production's dev fixtures) or just poor.
+   * YouTube tries the full-resolution frame first and falls back to
+   * hqdefault; every other provider uses its oEmbed artwork. The cover is
+   * replaced only when a download succeeds, and the old asset is left in the
+   * media library (it may be used elsewhere; the integrity report and the
+   * orphan audit list it if not).
+   *
+   * If the downloaded bytes match an existing asset whose files are missing,
+   * MediaService.upload rebuilds that asset in place (same publicId) rather
+   * than creating a new one.
+   */
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post(':id/refresh-cover')
+  async refreshCover(@Param('id') id: string, @Req() req: RequestContext): Promise<LibraryItem> {
+    const item = await this.repo.findOne({ where: { id }, relations: { coverAsset: true } });
+    if (!item) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Library item not found');
+    if (item.type === 'image' || !item.sourceUrl) {
+      throw new ProblemException(409, ErrorCode.COVER_NOT_REFRESHABLE, 'This item has no provider link to fetch a cover from', {
+        field: 'sourceUrl',
+      });
+    }
+
+    const altAr = item.coverAsset?.altAr || item.titleAr;
+    const candidates: string[] = [];
+    if (item.sourceType === 'youtube' && item.providerRef) {
+      candidates.push(youtubeMaxResUrl(item.providerRef), youtubeHqDefaultUrl(item.providerRef));
+    } else {
+      const artworkUrl = (await resolveProvider(item.sourceUrl))?.oembed?.artworkUrl;
+      if (artworkUrl) candidates.push(artworkUrl);
+    }
+
+    for (const url of candidates) {
+      const coverAssetId = await this.downloadArtwork(url, req.user!.id, altAr);
+      if (coverAssetId) return super.update(id, { coverAssetId }, req);
+    }
+    throw new ProblemException(502, ErrorCode.ARTWORK_UNAVAILABLE, "The provider's artwork could not be downloaded — the cover is unchanged");
   }
 
   @Post()

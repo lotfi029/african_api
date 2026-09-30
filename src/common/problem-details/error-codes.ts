@@ -17,6 +17,12 @@ export const ErrorCode = {
   ATTACHMENT_EXISTS: 'ATTACHMENT_EXISTS',
   /** docs/41: the beneficiary post already has the maximum number of attachments. */
   ATTACHMENT_LIMIT: 'ATTACHMENT_LIMIT',
+  /** Doc 45 §B1: a preview image can only be attached to a PDF asset. */
+  PREVIEW_NOT_PDF: 'PREVIEW_NOT_PDF',
+  /** Doc 45 §B2: the library item has no provider source to fetch a cover from (an image item, or no source URL). */
+  COVER_NOT_REFRESHABLE: 'COVER_NOT_REFRESHABLE',
+  /** Doc 45 §B2: the provider's artwork could not be downloaded; the item's cover is unchanged. */
+  ARTWORK_UNAVAILABLE: 'ARTWORK_UNAVAILABLE',
   RATE_LIMITED: 'RATE_LIMITED',
   UNSUPPORTED_PROVIDER: 'UNSUPPORTED_PROVIDER',
   SOURCE_TYPE_MISMATCH: 'SOURCE_TYPE_MISMATCH',

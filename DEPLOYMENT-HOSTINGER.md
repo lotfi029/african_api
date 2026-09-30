@@ -115,6 +115,14 @@ sender names, three mail templates, the library gate title — only where the
 row still holds the original seeded wording; anything an admin already edited
 in the dashboard stays as it is. Its header lists the verification queries.
 
+`scripts/darafrica-production-009.sql` (doc 45 §B1, PDF previews) adds
+`media_assets.preview_ready`. Import it **before** deploying the API that
+reads it. After that deploy, the admin's "Create missing previews" action
+(doc 46 §C3) fills the previews for existing PDFs, and
+`GET /api/v1/admin/media/integrity` (admin only) lists any asset or variant
+whose file is missing from `STORAGE_ROOT` — the list to work through before
+deleting dead rows (doc 45 §A4).
+
 **Never point a dev `.env` at this database.** On 29 Sep 2026 a developer
 `.env` held the production `DB_*` values next to `NODE_ENV=development`, and a
 plain `npm run migrate` loaded 005–007 **and** `003_dev_sample.sql` — the fake

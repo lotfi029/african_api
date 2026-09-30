@@ -15,6 +15,8 @@
 import 'dotenv/config';
 import { crc32 } from 'node:zlib';
 import { createHash, randomBytes } from 'node:crypto';
+import { readFile, stat, unlink } from 'node:fs/promises';
+import path from 'node:path';
 import sharp from 'sharp';
 import mysql from 'mysql2/promise';
 import { createApiClient } from './lib/api-client.mjs';
@@ -1317,6 +1319,9 @@ test('M1/5.2: a locked-out account can recover via password reset', async () => 
         body: JSON.stringify({ password: PASSWORD }),
       });
       assert(resetRes.status === 200 || resetRes.status === 201, `reset failed: ${resetRes.status}: ${JSON.stringify(await resetRes.text())}`);
+      // A reset revokes every session of the account, the cached one included;
+      // a later case calling editorSession() signs in again.
+      cachedEditorSession = undefined;
 
       const [[after]] = await conn.query('SELECT is_locked, failed_logins FROM users WHERE email = ?', [EMAIL]);
       assert(Number(after.is_locked) === 0, `expected isLocked cleared after reset, got is_locked=${after.is_locked}`);
@@ -1328,6 +1333,12 @@ test('M1/5.2: a locked-out account can recover via password reset', async () => 
         body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
       });
       assert(finalLogin.status === 200 || finalLogin.status === 201, `login after reset should succeed, got ${finalLogin.status}`);
+      // Reused as the cached editor session for later cases: the login route's
+      // 5/min throttle leaves no room for another sign-in in a fast run.
+      cachedEditorSession = {
+        cookie: (finalLogin.headers.get('set-cookie') ?? '').split(';')[0],
+        csrfToken: (await finalLogin.json()).csrfToken,
+      };
     } finally {
       await conn.query('UPDATE users SET is_locked = ?, failed_logins = ? WHERE email = ?', [before.is_locked, before.failed_logins, EMAIL]);
     }
@@ -2070,6 +2081,215 @@ test('docs/41 §3: uploads drop EXIF (GPS) and bake in orientation', async () =>
   assert(meta.exif === undefined, 'the stored original must carry no EXIF');
   assert(!stored.includes(Buffer.from('SmokeCam')), 'the device make must be gone');
   assert(meta.format === 'jpeg' && meta.width === 100 && meta.height === 200, `expected an upright jpeg, got ${meta.format} ${meta.width}x${meta.height}`);
+});
+
+// ---------------------------------------------------------------------------
+// Doc 45 §B — PDF previews, dead-asset rebuild, the integrity report, cover
+// refresh and the migrate guard.
+
+/** Same default as src/config/env.ts; the API and this suite both run from the repo root. */
+const STORAGE_ROOT = path.resolve(process.env.STORAGE_ROOT ?? './var/assets');
+const storagePath = (key) => path.join(STORAGE_ROOT, key);
+
+async function fileExists(key) {
+  try {
+    await stat(storagePath(key));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function assetKeys(assetId) {
+  return withDb(async (conn) => {
+    const [[asset]] = await conn.query('SELECT storage_key AS storageKey FROM media_assets WHERE id = ?', [assetId]);
+    const [variants] = await conn.query('SELECT label, storage_key AS storageKey FROM media_variants WHERE asset_id = ? ORDER BY label', [assetId]);
+    return { original: asset?.storageKey, variants };
+  });
+}
+
+/** A page-1 render the way pdf.js in the admin's browser would upload it. */
+function previewPng() {
+  const shade = Math.floor(Math.random() * 200);
+  return sharp({ create: { width: 1200, height: 1600, channels: 3, background: { r: shade, g: 120, b: 90 } } }).png().toBuffer();
+}
+
+async function putPreview(assetId, buffer, mime = 'image/png', session = admin) {
+  const form = new FormData();
+  form.append('file', new Blob([buffer], { type: mime }), 'page-1.png');
+  const res = await fetch(`${BASE}/admin/media/${assetId}/preview`, {
+    method: 'PUT',
+    headers: { Cookie: session.cookie, 'X-CSRF-Token': session.csrfToken },
+    body: form,
+  });
+  const text = await res.text();
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = text;
+  }
+  return { status: res.status, body };
+}
+
+test("doc 45 §B1: a PDF's preview becomes its own thumb/card/full, behind the PDF's publication gate", async () => {
+  const pdf = await uploadPdf();
+  assert(pdf.previewReady === false, `a new PDF must start with previewReady false, got ${pdf.previewReady}`);
+  const img = await uploadAltImage();
+  assert(img.previewReady === true, 'an image is always previewReady');
+
+  const editor = await editorSession();
+  const first = await putPreview(pdf.id, await previewPng(), 'image/png', editor);
+  assert(first.status === 200, `an editor must be able to set a preview, got ${first.status}: ${JSON.stringify(first.body)}`);
+  assert(first.body.previewReady === true, 'previewReady must flip to true');
+  const keys1 = await assetKeys(pdf.id);
+  assert(keys1.variants.length === 3, `expected thumb/card/full, got ${JSON.stringify(keys1.variants)}`);
+  for (const v of keys1.variants) assert(await fileExists(v.storageKey), `variant file missing: ${v.storageKey}`);
+
+  // Attached to nothing published: signed-in callers only.
+  const signedIn = await fetch(filesUrl(pdf.publicId, '/thumb'), { headers: { Cookie: admin.cookie } });
+  assert(signedIn.status === 200 && signedIn.headers.get('content-type') === 'image/webp', `signed-in /thumb must be a webp, got ${signedIn.status} ${signedIn.headers.get('content-type')}`);
+  assert((await fetch(filesUrl(pdf.publicId, '/thumb'))).status === 404, 'an unpublished PDF preview must 404 anonymously');
+
+  // Replacing the preview swaps the files; the old ones are deleted.
+  const second = await putPreview(pdf.id, await previewPng());
+  assert(second.status === 200, `replacing the preview failed: ${second.status}`);
+  const keys2 = await assetKeys(pdf.id);
+  for (const old of keys1.variants) {
+    assert(!keys2.variants.some((v) => v.storageKey === old.storageKey), 'a replaced preview must get new file names');
+    assert(!(await fileExists(old.storageKey)), `the old preview file must be deleted: ${old.storageKey}`);
+  }
+
+  // Wrong targets and wrong inputs.
+  const onImage = await putPreview(img.id, await previewPng());
+  assert(onImage.status === 409 && onImage.body.code === 'PREVIEW_NOT_PDF', `a preview on an image must 409 PREVIEW_NOT_PDF, got ${onImage.status}`);
+  const pdfAsPreview = await putPreview(pdf.id, uniquePdf(), 'application/pdf');
+  assert(pdfAsPreview.status === 400, `a non-image preview must 400, got ${pdfAsPreview.status}`);
+  const oversize = Buffer.concat([TINY_PNG.subarray(0, 16), randomBytes(5 * 1024 * 1024 + 1024)]);
+  const tooBig = await putPreview(pdf.id, oversize);
+  assert(tooBig.status === 413 || tooBig.status === 400, `a >5 MB preview must be refused, got ${tooBig.status}`);
+
+  // Published through a beneficiary post: public, cached for an hour (it can
+  // be replaced), and previewReady on the public payload.
+  const post = await createBeneficiary();
+  try {
+    await api('POST', `/admin/beneficiaries/${post.id}/attachments`, { body: { assetId: pdf.id } });
+    const published = await api('PATCH', `/admin/beneficiaries/${post.id}/publish`, { body: { isPublished: true } });
+    assert(published.status === 200, `publish failed: ${published.status}`);
+    const anon = await fetch(filesUrl(pdf.publicId, '/card'));
+    assert(anon.status === 200, `a published PDF's preview must be public, got ${anon.status}`);
+    assert(anon.headers.get('cache-control') === 'public, max-age=3600', `a PDF preview must not be immutable, got ${anon.headers.get('cache-control')}`);
+    const page = await fetch(`${BASE}/beneficiaries/${post.slug}`).then((r) => r.json());
+    assert(page.attachments[0].asset.previewReady === true, `the public asset must carry previewReady, got ${JSON.stringify(page.attachments[0].asset)}`);
+
+    await api('PATCH', `/admin/beneficiaries/${post.id}/publish`, { body: { isPublished: false } });
+    assert((await fetch(filesUrl(pdf.publicId, '/card'))).status === 404, 'unpublishing the owner must hide the preview again');
+  } finally {
+    await api('DELETE', `/admin/beneficiaries/${post.id}`);
+  }
+
+  // Deleting the PDF removes the original and every preview file.
+  const deleted = await api('DELETE', `/admin/media/${pdf.id}`);
+  assert(deleted.status === 200, `delete failed: ${deleted.status}: ${JSON.stringify(deleted.body)}`);
+  assert(!(await fileExists(keys2.original)), 'the PDF original must be deleted from disk');
+  for (const v of keys2.variants) assert(!(await fileExists(v.storageKey)), `preview file left behind: ${v.storageKey}`);
+  await api('DELETE', `/admin/media/${img.id}`);
+});
+
+test('doc 45 §B1/§B3: the integrity report lists dead files, and re-uploading the same bytes rebuilds them in place', async () => {
+  const bytes = await sharp({ create: { width: 640, height: 480, channels: 3, background: { r: 10, g: Math.floor(Math.random() * 255), b: 200 } } })
+    .jpeg()
+    .toBuffer();
+  const img = await uploadBuffer(bytes, `rebuild-${Date.now()}.jpg`, 'image/jpeg');
+  await api('PATCH', `/admin/media/${img.id}`, { body: { altAr: 'نص بديل أصلي' } });
+  const pdfBytes = uniquePdf();
+  const pdf = await uploadBuffer(pdfBytes, `rebuild-${Date.now()}.pdf`, 'application/pdf');
+  try {
+    const imgKeys = await assetKeys(img.id);
+    const pdfKeys = await assetKeys(pdf.id);
+    for (const key of [imgKeys.original, ...imgKeys.variants.map((v) => v.storageKey), pdfKeys.original]) await unlink(storagePath(key));
+
+    // The uploads above purged the report's cache, so this is a fresh check.
+    const report = await api('GET', '/admin/media/integrity');
+    assert(report.status === 200, `integrity report failed: ${report.status}`);
+    const dead = report.body.missingOriginals.map((a) => a.id);
+    assert(dead.includes(img.id) && dead.includes(pdf.id), `both dead originals must be listed: ${JSON.stringify(dead)}`);
+    assert(report.body.missingVariants.filter((v) => v.assetId === img.id).length === 3, 'the dead image variants must be listed');
+    assert(Array.isArray(report.body.missingOriginals[0].usedBy), 'each dead asset must carry usedBy');
+    const editor = await editorSession();
+    assert((await api('GET', '/admin/media/integrity', { session: editor })).status === 403, 'the integrity report is admin-only');
+
+    const again = await uploadBuffer(bytes, 'cover.jpg', 'image/jpeg');
+    assert(again.id === img.id && again.publicId === img.publicId, 'the same bytes must return the same asset');
+    assert(again.altAr === 'نص بديل أصلي', `the row's alt text must be kept, got ${again.altAr}`);
+    for (const key of [imgKeys.original, ...imgKeys.variants.map((v) => v.storageKey)]) assert(await fileExists(key), `not rebuilt: ${key}`);
+    const thumb = await fetch(filesUrl(img.publicId, '/thumb'), { headers: { Cookie: admin.cookie } });
+    assert(thumb.status === 200, `the rebuilt thumb must be served, got ${thumb.status}`);
+
+    await uploadBuffer(pdfBytes, 'again.pdf', 'application/pdf');
+    assert((await readFile(storagePath(pdfKeys.original))).equals(pdfBytes), 'a PDF original is rebuilt byte for byte');
+
+    const after = await api('GET', '/admin/media/integrity');
+    const stillDead = after.body.missingOriginals.map((a) => a.id);
+    assert(!stillDead.includes(img.id) && !stillDead.includes(pdf.id), 'rebuilt assets must leave the report');
+    assert(!after.body.missingVariants.some((v) => v.assetId === img.id), 'rebuilt variants must leave the report');
+  } finally {
+    await api('DELETE', `/admin/media/${img.id}`);
+    await api('DELETE', `/admin/media/${pdf.id}`);
+  }
+});
+
+test('doc 45 §B2: refresh-cover refuses items with no provider, and replaces the cover only on success', async () => {
+  assert((await api('POST', '/admin/library/999999999/refresh-cover')).status === 404, 'an unknown item must 404');
+  const [imageItem, videoItem] = await withDb(async (conn) => {
+    const [[image]] = await conn.query("SELECT id FROM library_items WHERE type = 'image' LIMIT 1");
+    const [[video]] = await conn.query("SELECT id, cover_asset_id AS coverAssetId FROM library_items WHERE source_type = 'youtube' AND provider_ref IS NOT NULL LIMIT 1");
+    return [image, video];
+  });
+  if (imageItem) {
+    const refused = await api('POST', `/admin/library/${imageItem.id}/refresh-cover`);
+    assert(refused.status === 409 && refused.body.code === 'COVER_NOT_REFRESHABLE', `an image item must 409 COVER_NOT_REFRESHABLE, got ${refused.status}`);
+  }
+  if (!videoItem) {
+    console.log('    (network part skipped — no YouTube item in this database)');
+    return;
+  }
+  // Network-dependent, like I-2/I-5: a provider outage is a 502 with nothing changed, not a failure of this case.
+  const res = await api('POST', `/admin/library/${videoItem.id}/refresh-cover`);
+  if (res.status === 502) {
+    assert(res.body.code === 'ARTWORK_UNAVAILABLE', `a failed download must say ARTWORK_UNAVAILABLE, got ${res.body.code}`);
+    const [[row]] = await withDb((conn) => conn.query('SELECT cover_asset_id AS c FROM library_items WHERE id = ?', [videoItem.id]));
+    assert(String(row.c) === String(videoItem.coverAssetId), 'a failed refresh must leave the cover as it was');
+    console.log('    (provider unreachable — failure path checked)');
+    return;
+  }
+  assert(res.status === 200 && res.body.coverAssetId, `refresh failed: ${res.status}: ${JSON.stringify(res.body)}`);
+  const cover = await findMediaById(String(res.body.coverAssetId));
+  assert(cover && cover.altAr, 'the refreshed cover must have alt text');
+  const thumb = await fetch(filesUrl(cover.publicId, '/thumb'), { headers: { Cookie: admin.cookie } });
+  assert(thumb.status === 200, `the refreshed cover must be served, got ${thumb.status}`);
+});
+
+test('doc 45 §B4: migrate refuses a remote DB_HOST before connecting (no real credentials used)', async () => {
+  const { spawnSync } = await import('node:child_process');
+  // Every connection value is overridden, and .env is not read at all, so a
+  // regression here could never reach a real database with real credentials.
+  const env = {
+    PATH: process.env.PATH,
+    SystemRoot: process.env.SystemRoot,
+    DOTENV_CONFIG_PATH: 'does-not-exist.env',
+    NODE_ENV: 'development',
+    DB_HOST: 'srv2081.hstgr.io',
+    DB_PORT: '1',
+    DB_USER: 'guardcheck',
+    DB_PASSWORD: 'x',
+    DB_NAME: 'x',
+  };
+  const run = spawnSync(process.execPath, ['scripts/migrate.mjs', '--status'], { env, encoding: 'utf8', timeout: 15_000 });
+  const output = `${run.stdout}\n${run.stderr}`;
+  assert(run.status === 1, `migrate must exit 1 for a remote host, got ${run.status}: ${output}`);
+  assert(output.includes('Refusing to migrate a non-local DB_HOST'), `the refusal must be explicit, got: ${output}`);
+  assert(!/ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|Access denied/.test(output), `migrate must exit before any connection attempt, got: ${output}`);
 });
 
 // ---------------------------------------------------------------------------

@@ -932,6 +932,53 @@
         ]
       }
     },
+    "/admin/media/{id}/preview": {
+      "put": {
+        "operationId": "MediaController_setPreview",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Media"
+        ]
+      }
+    },
+    "/admin/media/integrity": {
+      "get": {
+        "operationId": "MediaController_integrity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Media"
+        ]
+      }
+    },
     "/files/{publicId}": {
       "get": {
         "operationId": "FilesController_streamOriginal",
@@ -3609,6 +3656,34 @@
       "get": {
         "operationId": "LibraryItemsController_broken",
         "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LibraryItems"
+        ]
+      }
+    },
+    "/admin/library/{id}/refresh-cover": {
+      "post": {
+        "operationId": "LibraryItemsController_refreshCover",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""

@@ -19,6 +19,8 @@ export interface PublicMediaAsset {
   sizeBytes: number;
   widthPx: number | null;
   heightPx: number | null;
+  /** Doc 45 §B1: whether /files/:publicId/thumb|card|full exist — always true for an image, true for a PDF once its preview is uploaded. */
+  previewReady: boolean;
   altAr: string | null;
   altEn: string | null;
 }
@@ -33,6 +35,7 @@ export function toPublicAsset(asset: MediaAsset | null | undefined): PublicMedia
     sizeBytes: asset.sizeBytes,
     widthPx: asset.widthPx,
     heightPx: asset.heightPx,
+    previewReady: asset.previewReady,
     altAr: asset.altAr,
     altEn: asset.altEn,
   };
