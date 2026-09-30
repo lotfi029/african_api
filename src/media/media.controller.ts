@@ -1,10 +1,11 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
-import { ApiCookieAuth, ApiQuery } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiExtraModels, ApiQuery } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { ASSET_PUBLIC_MEMO_TAGS, MAX_IMAGE_BYTES, MediaService } from './media.service.js';
 import { MediaIntegrityService, type IntegrityReport } from './media-integrity.service.js';
 import { SetAltTextDto } from './dto/set-alt-text.dto.js';
+import { PublicMediaAssetSchema } from './public-media-asset.js';
 import { CacheService } from '../cache/cache.service.js';
 import { declarePurger } from '../cache/cache-tag-registry.js';
 import { readPageLimit } from '../common/query/list-params.js';
@@ -21,6 +22,7 @@ const MAX_LIMIT = 100;
 
 @Controller('admin/media')
 @ApiCookieAuth()
+@ApiExtraModels(PublicMediaAssetSchema)
 export class MediaController {
   constructor(
     private readonly mediaService: MediaService,
