@@ -4,7 +4,13 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_DATABASE: homeafrican
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+    # Server default = the collation every table and every connection uses
+    # (src/database/database.module.ts). A database created by MYSQL_DATABASE
+    # inherits it, and so does anything created there without an explicit
+    # COLLATE (migrate.mjs's two bookkeeping tables). Until doc 43 this was
+    # MySQL 8's 0900_ai_ci. Only affects newly created databases —
+    # `npm run db:reset` recreates homeafrican with the right one regardless.
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     ports: ["3307:3306"]
     volumes: ["dbdata:/var/lib/mysql"]
   mail:

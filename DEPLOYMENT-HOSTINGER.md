@@ -108,6 +108,19 @@ failure part-way. Every future bundle carries the same header block: read-only
 queries that show what is already applied, and which section to start from for
 each outcome.
 
+**Never point a dev `.env` at this database.** On 29 Sep 2026 a developer
+`.env` held the production `DB_*` values next to `NODE_ENV=development`, and a
+plain `npm run migrate` loaded 005–007 **and** `003_dev_sample.sql` — the fake
+content and two dev accounts — into the live site (doc 43 Step 0). Since doc 43:
+
+- `migrate.mjs` refuses any non-local `DB_HOST` unless `ALLOW_REMOTE_MIGRATE=yes`,
+  and never applies `migrations/dev/` to a non-local host, whatever `NODE_ENV` says.
+- `npm run smoke` and `npm run db:reset` refuse a non-local `DB_HOST` outright.
+- Production credentials live only in `.env.production.local` (git-ignored). The
+  scripts meant for production (`db:prod:verify-041`, `db:prod:audit-content`,
+  `smoke:prod:041`, `media:backfill-sanitize`) read that file and **never**
+  `.env`; the plain `.env` is for the local database only (copy `.env.example`).
+
 Remote MySQL is enabled on this database, so the import can also be run from a
 developer machine — see §3.1. That is the better route: phpMyAdmin reports a
 partial import as a success, and the checks that matter here (collation,
@@ -330,6 +343,57 @@ since `last_deployed_at` — an app that 503s always has the reason there.
 Uploading one image through the admin UI and re-checking it after the *next*
 deploy is the only real test of §1.2.
 
+### 4.1 After every deploy that touches the schema
+
+```bash
+npm run build
+npm run db:prod:verify-041
+```
+
+Read-only: `SELECT`/`information_schema` queries and HTTP `GET`s, nothing else.
+It checks the `schema_migrations` rows, the docs/41 columns, tables, indexes,
+foreign keys and `CHECK`s (read from the migration files themselves),
+collations, the `typeorm_metadata` expression, the public routes the frontend
+relies on, and a real PDF's `Content-Disposition` both ways. It also fails if
+the dev fixture or its accounts are present. Where the fix is a statement, it
+prints the statement for phpMyAdmin — it never runs one. Exits non-zero on any
+FAIL.
+
+Credentials come from `.env.production.local` (`DB_HOST`, `DB_PORT`, `DB_USER`,
+`DB_PASSWORD`, `DB_NAME`, optionally `API_ORIGIN`); your IP must be allowed
+under hPanel → Databases → Remote MySQL.
+
+### 4.2 After a deploy that changes a write path — optional
+
+```bash
+CONFIRM_PROD_WRITE=yes npm run smoke:prod:041
+```
+
+This one **writes**: it runs the whole Beneficiaries flow once as an admin —
+upload an image and a PDF, draft, preview, publish, rename, unpublish — checking
+the public side anonymously at each step, then deletes everything it created
+(post, both files, the redirect) even when a step fails, and lists anything it
+could not remove. Everything it creates is marked `[smoke-041 <timestamp>]`;
+audit-log rows stay, by design. It needs `API_ORIGIN`, `ADMIN_EMAIL` and
+`ADMIN_PASSWORD` (an admin account) in `.env.production.local`, prints the
+target and waits 5 seconds before starting (Ctrl-C to abort; a Ctrl-C after
+that still cleans up), and signs in once.
+
+Run it at a quiet time: while published, the test post shows in `/home`'s
+`beneficiaries.latest` for a few seconds.
+
+### 4.3 Content audit — report only
+
+```bash
+npm run db:prod:audit-content
+```
+
+Writes `docs/43a-production-content-audit.md` (in the parent docs folder, not
+this repo): every published row that looks like test or fixture content, the
+orphaned-media count, and unavailable library items. It changes nothing and
+generates no SQL — unpublish what should go through the dashboard, so each
+change is audit-logged and reversible.
+
 ---
 
 ## 5. Rolling back
@@ -342,3 +406,60 @@ A rollback does **not** undo a database import. The schema import is additive
 and one-shot — if a future change needs a migration, add it as a new SQL file,
 apply it through phpMyAdmin the same way, and record it in `schema_migrations`
 so the local `migrate.mjs` history stays truthful.
+
+---
+
+## 6. Backups — before real content goes in
+
+A backup is **two halves taken together**: the database and `STORAGE_ROOT`.
+`media_assets.storage_key` is the only index into the storage folder, so a
+database without its files (or files without the rows that name them) restores
+to broken images and orphaned uploads. Take both in the same sitting, with no
+admin editing in between:
+
+1. **Database** — hPanel → Databases → phpMyAdmin → `u915282432_african_db` →
+   Export → Quick, SQL. Keep the `.sql` file.
+2. **Files** — hPanel → Files → File Manager → the `STORAGE_ROOT` folder
+   (§1.2) → Compress → download the archive.
+3. Name both with the same date and keep them together, off the server.
+
+Also check what hPanel already does automatically: hPanel → the website →
+Files → Backups lists the automatic backups and their schedule, which depends
+on the hosting plan. Confirm there that it covers both the files and this
+database, and how far back it goes — then decide whether the manual pair above
+is needed before every risky change or only occasionally.
+
+---
+
+## 7. Backfilling image originals (EXIF) — optional, one-off
+
+Images uploaded before the EXIF fix still hold their EXIF in the stored
+original — possibly GPS coordinates — and a portrait photo's WebP variants may
+be sideways (the old pipeline ignored the orientation flag).
+`npm run media:backfill-sanitize` fixes both. Node cannot run on the host, so
+it runs locally against a copy of the files plus the remote database:
+
+1. Take the backup pair from §6 first.
+2. Download the files: File Manager → compress `STORAGE_ROOT` → download →
+   unzip to, say, `D:\backfill\assets-root` (the folder whose `assets/YYYY/MM/…`
+   paths match `media_assets.storage_key`).
+3. `npm run build`, then a dry run — it lists what it would change and writes
+   nothing:
+   ```bash
+   npm run media:backfill-sanitize -- --root D:/backfill/assets-root
+   ```
+4. Apply. Files are rewritten first, then the database rows (sizes and
+   dimensions; `checksum_sha256` is kept on purpose, so re-uploading the same
+   original still deduplicates):
+   ```bash
+   CONFIRM_PROD_WRITE=yes npm run media:backfill-sanitize -- --root D:/backfill/assets-root --apply
+   ```
+5. **Upload the folder back straight away** (compress, upload, extract over
+   `STORAGE_ROOT`) — until you do, the database describes bytes the server does
+   not have yet.
+6. Spot-check a few `/files/<publicId>` URLs of affected images, and run the dry
+   run once more: it should report nothing to do.
+
+The public URLs do not change. A browser or CDN that cached one of these files
+under its one-year `immutable` header may keep showing the old bytes until that
+cache clears — acceptable for this fix, and nothing on the server can force it.
