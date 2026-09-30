@@ -336,6 +336,9 @@ export class MediaService {
    * beneficiary_post_attachments joined them with migrations 006/007). ER_ROW_IS_REFERENCED_2
    * (trap 3) is the backstop this query exists to make unnecessary; the
    * global filter still maps it if some future write path bypasses this.
+   *
+   * scripts/lib/orphan-assets.mjs (doc 43) counts unreferenced assets with
+   * the same eleven owners — add an owner here, add it there too.
    */
   async findUsages(assetId: string): Promise<AssetUsage[]> {
     const rows = await this.dataSource.query<AssetUsage[]>(

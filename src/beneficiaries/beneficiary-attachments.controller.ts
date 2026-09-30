@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import { ApiCookieAuth } from '@nestjs/swagger';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { CacheService } from '../cache/cache.service.js';
 import { declarePurger } from '../cache/cache-tag-registry.js';
 import { BeneficiaryPost } from '../database/entities/beneficiary-post.entity.js';
@@ -69,24 +69,28 @@ export class BeneficiaryAttachmentsController {
     if (assets.length === 0) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'File not found', { field: 'assetId' });
     await assertAltTextReady(this.dataSource, dto as object as Record<string, unknown>);
 
-    if (await this.repo.exists({ where: { postId, assetId: dto.assetId } })) {
-      throw new ProblemException(409, ErrorCode.ATTACHMENT_EXISTS, 'This file is already attached to the post', { field: 'assetId' });
-    }
-    const existing = await this.repo.count({ where: { postId } });
-    if (existing >= MAX_ATTACHMENTS_PER_POST) {
-      throw new ProblemException(409, ErrorCode.ATTACHMENT_LIMIT, `A post can have at most ${MAX_ATTACHMENTS_PER_POST} attachments`, {
-        field: 'assetId',
-      });
-    }
-
-    const last = await this.repo
-      .createQueryBuilder('a')
-      .select('MAX(a.sortOrder)', 'max')
-      .where('a.postId = :postId', { postId })
-      .getRawOne<{ max: number | null }>();
-    const sortOrder = (last?.max ?? -1) + 1;
-
-    const saved = await this.repo.save(this.repo.create({ postId, ...dto, sortOrder }));
+    // The duplicate check, the 20-attachment limit and the next sort order
+    // are read and acted on under the post-row lock (see lockPost), so two
+    // editors attaching at once cannot both squeeze in under the limit or
+    // both take the same sort order.
+    const saved = await this.dataSource.transaction(async (manager) => {
+      await this.lockPost(manager, postId);
+      const [current] = await manager.query<{ n: number | string; maxOrder: number | null; dup: number | string | null }[]>(
+        `SELECT COUNT(*) AS n, MAX(sort_order) AS maxOrder, SUM(asset_id = ?) AS dup
+           FROM beneficiary_post_attachments WHERE post_id = ? FOR UPDATE`,
+        [dto.assetId, postId],
+      );
+      if (Number(current.dup ?? 0) > 0) {
+        throw new ProblemException(409, ErrorCode.ATTACHMENT_EXISTS, 'This file is already attached to the post', { field: 'assetId' });
+      }
+      if (Number(current.n) >= MAX_ATTACHMENTS_PER_POST) {
+        throw new ProblemException(409, ErrorCode.ATTACHMENT_LIMIT, `A post can have at most ${MAX_ATTACHMENTS_PER_POST} attachments`, {
+          field: 'assetId',
+        });
+      }
+      const sortOrder = (current.maxOrder ?? -1) + 1;
+      return manager.save(manager.create(BeneficiaryPostAttachment, { postId, ...dto, sortOrder }));
+    });
     this.purge();
     req.auditContext = {
       action: 'create',
@@ -153,15 +157,33 @@ export class BeneficiaryAttachmentsController {
 
   @Delete(':id')
   async remove(@Param('postId') postId: string, @Param('id') id: string, @Req() req: RequestContext): Promise<{ deleted: true }> {
-    const post = await this.findPost(postId);
-    const entity = await this.findOrNotFound(postId, id);
     // The "text or an attachment" publish rule (publish-rule.ts), seen from
     // this side: detaching the last attachment of a published post with no
-    // text would leave a live page with nothing on it.
-    if (post.isPublished && isBlank(post.bodyAr) && (await this.repo.count({ where: { postId } })) <= 1) {
-      throw lastAttachmentBlocked();
-    }
-    await this.repo.remove(entity);
+    // text would leave a live page with nothing on it. Checked and acted on
+    // under the post-row lock: two editors detaching the last two
+    // attachments at once used to both see "2 left" and both succeed (doc 43
+    // T2). Now the second waits for the first to commit, then sees one.
+    //
+    // Publishing a text-less post while its last attachment is detached is
+    // the same race from the other side, and is left alone: it needs two
+    // admins acting in the same millisecond, and the kernel's publish()
+    // (crud.factory.ts) saves outside any transaction we control.
+    const entity = await this.dataSource.transaction(async (manager) => {
+      const post = await this.lockPost(manager, postId);
+      const attachment = await manager.findOne(BeneficiaryPostAttachment, {
+        where: { id, postId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!attachment) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Attachment not found');
+      if (post.isPublished && isBlank(post.bodyAr)) {
+        const [{ n }] = await manager.query<{ n: number | string }[]>(
+          'SELECT COUNT(*) AS n FROM beneficiary_post_attachments WHERE post_id = ? FOR UPDATE',
+          [postId],
+        );
+        if (Number(n) <= 1) throw lastAttachmentBlocked();
+      }
+      return manager.remove(attachment);
+    });
     this.purge();
     req.auditContext = {
       action: 'delete',
@@ -176,6 +198,22 @@ export class BeneficiaryAttachmentsController {
   private purge(): void {
     this.cache.purgeTag('beneficiaries');
     this.cache.purgeTag('home');
+  }
+
+  /**
+   * Locks the post row for the rest of the transaction, so every attachment
+   * write to one post runs one at a time. The counts that follow are locking
+   * reads too (FOR UPDATE): under REPEATABLE READ a plain SELECT could answer
+   * from a snapshot taken before the other writer committed, whereas a locking
+   * read always sees the latest committed rows. Same on MySQL and MariaDB.
+   */
+  private async lockPost(manager: EntityManager, postId: string): Promise<{ isPublished: boolean; bodyAr: string | null }> {
+    const [row] = await manager.query<{ is_published: number; body_ar: string | null }[]>(
+      'SELECT id, is_published, body_ar FROM beneficiary_posts WHERE id = ? FOR UPDATE',
+      [postId],
+    );
+    if (!row) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Post not found');
+    return { isPublished: Boolean(Number(row.is_published)), bodyAr: row.body_ar };
   }
 
   private async requirePost(postId: string): Promise<void> {

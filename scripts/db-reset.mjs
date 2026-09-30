@@ -53,7 +53,12 @@ async function main() {
 
   console.log(`Dropping and recreating \`${dbName}\` on ${host} ...`);
   await connection.query(`DROP DATABASE IF EXISTS \`${dbName}\`;`);
-  await connection.query(`CREATE DATABASE \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`);
+  // The database default only decides the two bookkeeping tables migrate.mjs
+  // creates without an explicit COLLATE; every domain table sets its own.
+  // Same collation as src/database/database.module.ts, the single source of
+  // truth — MySQL 8's utf8mb4_0900_ai_ci (used here until doc 43) does not
+  // exist on MariaDB 10.11, so a reset against it failed outright.
+  await connection.query(`CREATE DATABASE \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`);
   await connection.end();
 
   console.log('Running migrations ...');

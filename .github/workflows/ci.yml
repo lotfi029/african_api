@@ -19,8 +19,9 @@ jobs:
     services:
       # D-02: MySQL 8.0 specifically — not a generic "mysql" tag. The
       # database.module.ts charset comment explains why the exact
-      # collation (utf8mb4_0900_ai_ci, MySQL 8's own default) matters:
-      # anything else breaks the nine-table UNION in media.service.ts
+      # collation (utf8mb4_unicode_ci since the MariaDB port — every table
+      # sets it explicitly, and every connection asks for it) matters:
+      # anything else breaks the eleven-owner UNION in media.service.ts
       # with "Illegal mix of collations" and silently drops Arabic
       # accent-insensitivity.
       mysql:

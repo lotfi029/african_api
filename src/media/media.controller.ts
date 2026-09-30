@@ -29,7 +29,7 @@ export class MediaController {
     // image bytes are immutable by publicId (no purge needed there), but an
     // alt-text correction is an accessibility fix (NFR-04) and was stale for
     // a full TTL on every one of these before this edit.
-    declarePurger('home', 'news', 'governance', 'library');
+    declarePurger('home', 'news', 'governance', 'library', 'beneficiaries');
   }
 
   @ApiQuery({ name: 'page', required: false, type: String })
