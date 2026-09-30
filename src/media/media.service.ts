@@ -298,9 +298,13 @@ export class MediaService {
       throw err;
     }
 
-    const old = await this.variantRepo.find({ where: { assetId: asset.id } });
+    let old: MediaVariant[] = [];
     try {
       await this.dataSource.transaction(async (manager) => {
+        // Two uploads at once: the lock makes the second read the first's
+        // rows as its "old" ones, so neither leaves files orphaned on disk.
+        await manager.query('SELECT id FROM media_assets WHERE id = ? FOR UPDATE', [asset.id]);
+        old = await manager.find(MediaVariant, { where: { assetId: asset.id } });
         await manager.delete(MediaVariant, { assetId: asset.id });
         for (const r of rows) await manager.insert(MediaVariant, { assetId: asset.id, ...r });
         await manager.update(MediaAsset, { id: asset.id }, { previewReady: true });

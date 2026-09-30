@@ -25,6 +25,9 @@ const ARTWORK_ALLOWED_HOSTS = new Set(['i.ytimg.com', 'i.scdn.co', 'sndcdn.com']
 const ARTWORK_ALLOWED_SUFFIX = '.sndcdn.com';
 const ARTWORK_FETCH_TIMEOUT_MS = 5000;
 
+/** Doc 45 §B2: the sources refresh-cover can fetch artwork from. */
+const ARTWORK_PROVIDERS = new Set<ProviderSourceType>(['youtube', 'soundcloud', 'spotify']);
+
 function isAllowedArtworkHost(hostname: string): boolean {
   return ARTWORK_ALLOWED_HOSTS.has(hostname) || hostname.endsWith(ARTWORK_ALLOWED_SUFFIX);
 }
@@ -172,7 +175,9 @@ export class LibraryItemsController extends BaseLibraryItemsController {
   async refreshCover(@Param('id') id: string, @Req() req: RequestContext): Promise<LibraryItem> {
     const item = await this.repo.findOne({ where: { id }, relations: { coverAsset: true } });
     if (!item) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Library item not found');
-    if (item.type === 'image' || !item.sourceUrl) {
+    // A plain `link` (or `upload`) source has no artwork to fetch: that is a
+    // property of the item, not a provider outage, so 409 rather than 502.
+    if (item.type === 'image' || !item.sourceUrl || !ARTWORK_PROVIDERS.has(item.sourceType)) {
       throw new ProblemException(409, ErrorCode.COVER_NOT_REFRESHABLE, 'This item has no provider link to fetch a cover from', {
         field: 'sourceUrl',
       });
