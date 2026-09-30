@@ -3,6 +3,7 @@ import { ApiQuery } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { MediaService } from '../media/media.service.js';
 import { Public } from '../auth/decorators/public.decorator.js';
@@ -94,7 +95,7 @@ export class FilesController {
     // disposition — it is shown inline anyway.
     const download = readString(query, 'download') === '1';
     const disposition = download ? 'attachment' : asset.kind !== 'pdf' ? null : readString(query, 'inline') === '1' ? 'inline' : 'attachment';
-    this.sendFile(res, asset.storageKey, asset.mimeType, disposition, isPrivate === 'allow-private', this.filename(asset.publicId, asset.mimeType, readString(query, 'name')));
+    await this.sendFile(res, asset.storageKey, asset.mimeType, disposition, isPrivate === 'allow-private', this.filename(asset.publicId, asset.mimeType, readString(query, 'name')));
   }
 
   /**
@@ -138,7 +139,7 @@ export class FilesController {
 
     // Doc 45 §B1: a PDF's variants are its preview, which an editor can
     // replace under the same URL — an hour's cache, not a year's immutable one.
-    this.sendFile(res, found.storageKey, 'image/webp', null, isPrivate === 'allow-private', undefined, asset.kind === 'pdf');
+    await this.sendFile(res, found.storageKey, 'image/webp', null, isPrivate === 'allow-private', undefined, asset.kind === 'pdf');
   }
 
   /**
@@ -155,7 +156,7 @@ export class FilesController {
     return 'deny';
   }
 
-  private sendFile(
+  private async sendFile(
     res: Response,
     storageKey: string,
     mimeType: string,
@@ -163,7 +164,18 @@ export class FilesController {
     isPrivate: boolean,
     filename?: { ascii: string; utf8?: string },
     replaceable = false,
-  ): void {
+  ): Promise<void> {
+    // Doc 45 review: checked before any header is set. A missing file used to
+    // get the year-long immutable header and then a 404 from the stream error
+    // below, which a browser or Hostinger's cache could keep for a year. Thrown
+    // instead, it goes through the global filter, which sends no-store.
+    const fullPath = path.join(this.env.STORAGE_ROOT, storageKey);
+    try {
+      if (!(await stat(fullPath)).isFile()) throw new Error('not a file');
+    } catch {
+      throw new NotFoundException();
+    }
+
     res.setHeader('Content-Type', mimeType);
     res.setHeader(
       'Cache-Control',
@@ -185,9 +197,15 @@ export class FilesController {
       // for this response only.
       res.removeHeader('Content-Security-Policy');
     }
-    const stream = createReadStream(path.join(this.env.STORAGE_ROOT, storageKey));
+    const stream = createReadStream(fullPath);
     stream.on('error', () => {
-      if (!res.headersSent) res.status(404);
+      // Removed between the stat above and the open: same rule, never cache the 404.
+      if (!res.headersSent) {
+        res.removeHeader('Content-Type');
+        res.removeHeader('Content-Disposition');
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(404);
+      }
       res.end();
     });
     stream.pipe(res);

@@ -2234,6 +2234,15 @@ test('doc 45 §B1/§B3: the integrity report lists dead files, and re-uploading 
     const pdfKeys = await assetKeys(pdf.id);
     for (const key of [imgKeys.original, ...imgKeys.variants.map((v) => v.storageKey), pdfKeys.original]) await unlink(storagePath(key));
 
+    // A missing file is a 404 that nothing may cache: once it is rebuilt
+    // below, a browser or CDN must not keep serving the broken response.
+    for (const url of [filesUrl(img.publicId), filesUrl(img.publicId, '/thumb'), filesUrl(pdf.publicId)]) {
+      const missing = await fetch(url, { headers: { Cookie: admin.cookie } });
+      assert(missing.status === 404, `a missing file must 404, got ${missing.status} for ${url}`);
+      assert(missing.headers.get('cache-control') === 'no-store', `a missing file's 404 must be no-store, got ${missing.headers.get('cache-control')} for ${url}`);
+      assert(!(missing.headers.get('content-type') ?? '').startsWith('image/'), `a missing file's 404 must not claim an image type, got ${missing.headers.get('content-type')}`);
+    }
+
     // The uploads above purged the report's cache, so this is a fresh check.
     const report = await api('GET', '/admin/media/integrity');
     assert(report.status === 200, `integrity report failed: ${report.status}`);
@@ -2274,6 +2283,16 @@ test('doc 45 §B2: refresh-cover refuses items with no provider, and replaces th
   if (imageItem) {
     const refused = await api('POST', `/admin/library/${imageItem.id}/refresh-cover`);
     assert(refused.status === 409 && refused.body.code === 'COVER_NOT_REFRESHABLE', `an image item must 409 COVER_NOT_REFRESHABLE, got ${refused.status}`);
+  }
+  if (videoItem) {
+    // A plain link has no artwork: 409 like an image item, not a 502 "provider down".
+    await withDb((conn) => conn.query("UPDATE library_items SET source_type = 'link' WHERE id = ?", [videoItem.id]));
+    try {
+      const link = await api('POST', `/admin/library/${videoItem.id}/refresh-cover`);
+      assert(link.status === 409 && link.body.code === 'COVER_NOT_REFRESHABLE', `a plain link must 409 COVER_NOT_REFRESHABLE, got ${link.status} ${link.body?.code}`);
+    } finally {
+      await withDb((conn) => conn.query("UPDATE library_items SET source_type = 'youtube' WHERE id = ?", [videoItem.id]));
+    }
   }
   if (!videoItem) {
     console.log('    (network part skipped — no YouTube item in this database)');
