@@ -2289,6 +2289,49 @@ test('doc 45 §B2: refresh-cover refuses items with no provider, and replaces th
   assert(thumb.status === 200, `the refreshed cover must be served, got ${thumb.status}`);
 });
 
+test('doc 48: only an anonymous PDF read counts as a download; a signed-in (admin) read does not', async () => {
+  const pdf = await uploadPdf();
+  const [[category]] = await withDb((conn) => conn.query('SELECT id FROM doc_categories ORDER BY id LIMIT 1'));
+  assert(category, 'test setup: needs at least one document category');
+  const created = await api('POST', '/admin/documents', {
+    body: { categoryId: String(category.id), titleAr: uniqueTitle('وثيقة عدّاد التنزيل'), assetId: pdf.id, isPublished: true },
+  });
+  assert(created.status === 201, `create failed: ${created.status}: ${JSON.stringify(created.body)}`);
+  const readCount = async () => {
+    const [[row]] = await withDb((conn) => conn.query('SELECT download_count AS n FROM documents WHERE id = ?', [created.body.id]));
+    return Number(row.n);
+  };
+  // The increment is fired without awaiting it (B1-3), so poll briefly
+  // instead of reading once straight after the response.
+  const settle = async (expected) => {
+    let n = await readCount();
+    for (let i = 0; i < 20 && n !== expected; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      n = await readCount();
+    }
+    return n;
+  };
+  try {
+    const before = await readCount();
+
+    const anon = await fetch(filesUrl(pdf.publicId));
+    assert(anon.status === 200, `anonymous fetch of a published PDF must succeed, got ${anon.status}`);
+    await anon.arrayBuffer();
+    const afterAnon = await settle(before + 1);
+    assert(afterAnon === before + 1, `an anonymous read must count once: ${before} -> ${afterAnon}`);
+
+    const signedIn = await fetch(filesUrl(pdf.publicId), { headers: { Cookie: admin.cookie } });
+    assert(signedIn.status === 200, `signed-in fetch failed: ${signedIn.status}`);
+    await signedIn.arrayBuffer();
+    // Nothing to wait for if the code is right; give a wrong one time to write.
+    await new Promise((r) => setTimeout(r, 500));
+    const afterAdmin = await readCount();
+    assert(afterAdmin === afterAnon, `a signed-in read must not count: ${afterAnon} -> ${afterAdmin}`);
+  } finally {
+    await api('DELETE', `/admin/documents/${created.body.id}`);
+  }
+});
+
 test('doc 45 §B4: migrate refuses a remote DB_HOST before connecting (no real credentials used)', async () => {
   const { spawnSync } = await import('node:child_process');
   // Every connection value is overridden, and .env is not read at all, so a

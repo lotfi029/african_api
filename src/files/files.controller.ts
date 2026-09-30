@@ -69,7 +69,11 @@ export class FilesController {
     // write matching nothing, on the hottest read route in the API. Now
     // scoped to the kind that can actually match, and fired without
     // awaiting it so a slow write never delays the response.
-    if (asset.kind === 'pdf') {
+    // Doc 48: only an anonymous read is a public download. A signed-in
+    // (editor/admin) read is not: the admin's "Create missing previews"
+    // fetches every PDF through here to render page 1, and an editor
+    // previewing a document is not a visitor either.
+    if (asset.kind === 'pdf' && !req.user) {
       void this.mediaService.incrementDownloadCount(publicId);
     }
 
