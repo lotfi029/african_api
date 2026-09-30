@@ -932,6 +932,53 @@
         ]
       }
     },
+    "/admin/media/{id}/preview": {
+      "put": {
+        "operationId": "MediaController_setPreview",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Media"
+        ]
+      }
+    },
+    "/admin/media/integrity": {
+      "get": {
+        "operationId": "MediaController_integrity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Media"
+        ]
+      }
+    },
     "/files/{publicId}": {
       "get": {
         "operationId": "FilesController_streamOriginal",
@@ -3624,6 +3671,34 @@
         ]
       }
     },
+    "/admin/library/{id}/refresh-cover": {
+      "post": {
+        "operationId": "LibraryItemsController_refreshCover",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LibraryItems"
+        ]
+      }
+    },
     "/admin/library": {
       "post": {
         "operationId": "LibraryItemsController_create",
@@ -5733,6 +5808,66 @@
           }
         },
         "additionalProperties": false
+      },
+      "PublicMediaAsset": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Numeric id, as a string (BIGINT)."
+          },
+          "publicId": {
+            "type": "string",
+            "description": "UUID used in /files/:publicId URLs."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "pdf"
+            ]
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "widthPx": {
+            "type": "number",
+            "nullable": true,
+            "description": "Pixel width of the original; null for a PDF."
+          },
+          "heightPx": {
+            "type": "number",
+            "nullable": true,
+            "description": "Pixel height of the original; null for a PDF."
+          },
+          "previewReady": {
+            "type": "boolean",
+            "description": "Whether /files/:publicId/thumb|card|full exist: always true for an image, true for a PDF once its page-1 preview is uploaded."
+          },
+          "altAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "altEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "publicId",
+          "kind",
+          "mimeType",
+          "sizeBytes",
+          "widthPx",
+          "heightPx",
+          "previewReady",
+          "altAr",
+          "altEn"
+        ]
       },
       "SetAltTextDto": {
         "type": "object",

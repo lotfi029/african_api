@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileTypeFromBuffer } from 'file-type';
 import { MediaAsset, type MediaAssetKind } from '../database/entities/media-asset.entity.js';
@@ -27,7 +27,16 @@ import { CacheService } from '../cache/cache.service.js';
  * whichever owning row's publish state actually changed, one of its
  * collection's existing purge points invalidates this memo for free.
  */
-const ASSET_PUBLIC_MEMO_TAGS = ['home', 'news', 'governance', 'library', 'beneficiaries'];
+export const ASSET_PUBLIC_MEMO_TAGS = ['home', 'news', 'governance', 'library', 'beneficiaries'];
+
+/**
+ * Doc 45 §B3: the storage integrity report's cache tag. Every write that
+ * changes which files exist on disk (upload, dead-asset rebuild, preview,
+ * delete) purges it here, in the service — the library module builds its own
+ * MediaService instance, so a purge in media.controller.ts alone would miss
+ * cover downloads.
+ */
+export const MEDIA_INTEGRITY_TAG = 'media-integrity';
 
 /** One `?` per asset-id reference in the two ownership queries below (library_items counts twice). */
 const OWNER_QUERY_PARAMS = 12;
@@ -43,6 +52,9 @@ const MAX_DIMENSION_PX = 65535;
 
 const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
 const ALLOWED_PDF_MIME = 'application/pdf';
+
+/** Doc 45 §B1: a PDF preview is page 1 rendered by pdf.js in the admin's browser. */
+const PREVIEW_MIME = new Set(['image/png', 'image/jpeg']);
 
 export interface UploadResult {
   asset: MediaAsset;
@@ -97,7 +109,7 @@ export class MediaService {
     // (trap 4).
     const existing = await this.assetRepo.findOne({ where: { checksumSha256: checksum } });
     if (existing) {
-      return { asset: existing, wasExisting: true };
+      return { asset: await this.rebuildIfMissing(existing, buffer, detected!.ext, altAr), wasExisting: true };
     }
 
     const publicId = randomUUID();
@@ -166,6 +178,7 @@ export class MediaService {
         checksumSha256: checksum,
         widthPx,
         heightPx,
+        previewReady: kind === 'image',
         // I-2: a resolver-downloaded cover must not land as a bare, alt-less
         // image — that would satisfy `assertAltTextReady`'s check by simply
         // never being attached, since FR-F-03 blocks it at attach time, not
@@ -180,7 +193,130 @@ export class MediaService {
       await this.variantRepo.save(this.variantRepo.create({ assetId: asset.id, ...v }));
     }
 
+    this.cache.purgeTag(MEDIA_INTEGRITY_TAG);
     return { asset, wasExisting: false };
+  }
+
+  /**
+   * Doc 45 §B1/§A: an asset row whose original is missing on disk (the dev
+   * fixture loaded into production pointed at files that only existed on one
+   * laptop) is rebuilt when the same bytes are uploaded again — which is
+   * exactly what a cover refresh does for a provider thumbnail the fixture
+   * had downloaded. Everything is written at the row's existing storage keys,
+   * so its publicId and every page that links it start working again.
+   *
+   * The row's alt text is kept; the caller's is used only where it is empty.
+   * An asset whose original is present is returned untouched, as before.
+   */
+  private async rebuildIfMissing(existing: MediaAsset, buffer: Buffer, ext: string, altAr: string | null): Promise<MediaAsset> {
+    if (!(await this.hasMissingFiles(existing))) return existing;
+
+    this.logger.warn(`Rebuilding asset ${existing.id}: files were missing on disk`);
+
+    if (existing.kind === 'pdf') {
+      await this.writeFileAtomic(existing.storageKey, buffer);
+    } else {
+      let stored: Buffer;
+      let pipelineResult: Awaited<ReturnType<typeof generateWebpVariants>>;
+      try {
+        stored = await sanitizeImageOriginal(buffer, ext);
+        pipelineResult = await generateWebpVariants(stored);
+      } catch (err) {
+        this.rethrowPixelLimit(err);
+        throw err;
+      }
+      await this.writeFileAtomic(existing.storageKey, stored);
+
+      const dir = path.posix.dirname(existing.storageKey);
+      const current = await this.variantRepo.find({ where: { assetId: existing.id } });
+      for (const v of pipelineResult.variants) {
+        const row = current.find((c) => c.label === v.label);
+        const storageKey = row?.storageKey ?? `${dir}/${existing.publicId}-${v.label}.webp`;
+        await this.writeFileAtomic(storageKey, v.buffer);
+        await this.variantRepo.save(
+          this.variantRepo.create({ ...row, assetId: existing.id, label: v.label, storageKey, widthPx: v.width, sizeBytes: v.buffer.length }),
+        );
+      }
+
+      existing.sizeBytes = stored.length;
+      existing.widthPx = pipelineResult.width || null;
+      existing.heightPx = pipelineResult.height || null;
+      existing.previewReady = true;
+    }
+
+    if (!existing.altAr && altAr) existing.altAr = altAr;
+    const saved = await this.assetRepo.save(existing);
+
+    this.cache.purgeTag(MEDIA_INTEGRITY_TAG);
+    for (const tag of ASSET_PUBLIC_MEMO_TAGS) this.cache.purgeTag(tag);
+    return saved;
+  }
+
+  /**
+   * Doc 45 §B1: stores an uploaded page-1 render (PNG or JPEG, drawn by pdf.js
+   * in the admin's browser) as the PDF's own thumb/card/full variants, so
+   * /files/:publicId/:variant serves it behind the PDF's own publication gate.
+   * The render itself is not kept — only the WebP variants are served.
+   *
+   * New files get a versioned name, so a replaced preview never overwrites a
+   * file a browser may still be reading; the old ones are deleted only after
+   * the new rows are committed.
+   */
+  async setPdfPreview(id: string, buffer: Buffer): Promise<MediaAsset> {
+    const asset = await this.findById(id);
+    if (asset.kind !== 'pdf') {
+      throw new ProblemException(409, ErrorCode.PREVIEW_NOT_PDF, 'A preview can only be attached to a PDF');
+    }
+
+    const detected = await fileTypeFromBuffer(buffer);
+    if (!detected || !PREVIEW_MIME.has(detected.mime)) {
+      throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, 'The preview must be a PNG or JPEG image');
+    }
+    if (buffer.length > MAX_IMAGE_BYTES) {
+      throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, `The preview exceeds the ${MAX_IMAGE_BYTES / (1024 * 1024)} MB limit`);
+    }
+
+    let pipelineResult: Awaited<ReturnType<typeof generateWebpVariants>>;
+    try {
+      pipelineResult = await generateWebpVariants(buffer);
+    } catch (err) {
+      this.rethrowPixelLimit(err);
+      throw err;
+    }
+
+    const dir = path.posix.dirname(asset.storageKey);
+    const version = Date.now();
+    const rows: { label: MediaVariant['label']; storageKey: string; widthPx: number; sizeBytes: number }[] = [];
+    try {
+      for (const v of pipelineResult.variants) {
+        const storageKey = `${dir}/${asset.publicId}-${v.label}-p${version}.webp`;
+        await this.writeFileAtomic(storageKey, v.buffer);
+        rows.push({ label: v.label, storageKey, widthPx: v.width, sizeBytes: v.buffer.length });
+      }
+    } catch (err) {
+      for (const r of rows) await this.deleteFile(r.storageKey);
+      throw err;
+    }
+
+    let old: MediaVariant[] = [];
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        // Two uploads at once: the lock makes the second read the first's
+        // rows as its "old" ones, so neither leaves files orphaned on disk.
+        await manager.query('SELECT id FROM media_assets WHERE id = ? FOR UPDATE', [asset.id]);
+        old = await manager.find(MediaVariant, { where: { assetId: asset.id } });
+        await manager.delete(MediaVariant, { assetId: asset.id });
+        for (const r of rows) await manager.insert(MediaVariant, { assetId: asset.id, ...r });
+        await manager.update(MediaAsset, { id: asset.id }, { previewReady: true });
+      });
+    } catch (err) {
+      for (const r of rows) await this.deleteFile(r.storageKey);
+      throw err;
+    }
+    for (const o of old) await this.deleteFile(o.storageKey);
+
+    this.cache.purgeTag(MEDIA_INTEGRITY_TAG);
+    return this.findById(id);
   }
 
   private isPixelLimitError(err: unknown): boolean {
@@ -375,6 +511,7 @@ export class MediaService {
       await this.deleteFile(v.storageKey);
     }
 
+    this.cache.purgeTag(MEDIA_INTEGRITY_TAG);
     return asset;
   }
 
@@ -383,6 +520,42 @@ export class MediaService {
     if (ALLOWED_IMAGE_MIME.has(mime)) return 'image';
     if (mime === ALLOWED_PDF_MIME) return 'pdf';
     return null;
+  }
+
+  /** The original, and for an image its three variants (a PDF's preview variants are the preview upload's job, not this one's). */
+  private async hasMissingFiles(asset: MediaAsset): Promise<boolean> {
+    if (!(await this.fileExists(asset.storageKey))) return true;
+    if (asset.kind !== 'image') return false;
+    const variants = await this.variantRepo.find({ where: { assetId: asset.id } });
+    if (variants.length < 3) return true;
+    for (const v of variants) {
+      if (!(await this.fileExists(v.storageKey))) return true;
+    }
+    return false;
+  }
+
+  private async fileExists(storageKey: string): Promise<boolean> {
+    try {
+      await stat(path.join(this.env.STORAGE_ROOT, storageKey));
+      return true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw err;
+    }
+  }
+
+  /** Written beside the target, then renamed over it: a crash never leaves a half-written file at a key /files serves. */
+  private async writeFileAtomic(storageKey: string, data: Buffer): Promise<void> {
+    const target = path.join(this.env.STORAGE_ROOT, storageKey);
+    await mkdir(path.dirname(target), { recursive: true });
+    const tmp = `${target}.tmp-${randomUUID()}`;
+    try {
+      await writeFile(tmp, data);
+      await rename(tmp, target);
+    } catch (err) {
+      await unlink(tmp).catch(() => undefined);
+      throw err;
+    }
   }
 
   private async deleteFile(storageKey: string): Promise<void> {

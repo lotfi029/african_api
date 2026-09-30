@@ -46,6 +46,13 @@ export class MediaAsset {
   @Column({ name: 'height_px', type: 'smallint', unsigned: true, nullable: true })
   heightPx: number | null;
 
+  /**
+   * Doc 45 §B1: whether thumb/card/full variants exist. Always true for an
+   * image; for a PDF, true once its first-page preview has been uploaded.
+   */
+  @Column({ name: 'preview_ready', type: 'boolean', default: false })
+  previewReady: boolean;
+
   /** required before an image may be attached */
   @Column({ name: 'alt_ar', type: 'varchar', length: 255, nullable: true })
   altAr: string | null;

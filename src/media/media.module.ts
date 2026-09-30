@@ -5,12 +5,13 @@ import { MediaVariant } from '../database/entities/media-variant.entity.js';
 import { ConfigModule } from '../config/config.module.js';
 import { MediaService } from './media.service.js';
 import { MediaController } from './media.controller.js';
+import { MediaIntegrityService } from './media-integrity.service.js';
 import { CacheModule } from '../cache/cache.module.js';
 
 @Module({
   imports: [TypeOrmModule.forFeature([MediaAsset, MediaVariant]), ConfigModule, CacheModule],
   controllers: [MediaController],
-  providers: [MediaService],
+  providers: [MediaService, MediaIntegrityService],
   exports: [MediaService],
 })
 export class MediaModule {}

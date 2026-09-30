@@ -116,13 +116,14 @@ export class CacheService {
     return entry.value as T;
   }
 
-  set<T>(key: string, value: T, tags: string[] = []): void {
+  /** `ttlMs` overrides CACHE_TTL_SECONDS for this entry only (doc 45 §B3's ten-minute integrity report). */
+  set<T>(key: string, value: T, tags: string[] = [], ttlMs?: number): void {
     // Replacing an existing entry: drop its old tag associations first so a
     // key never lingers in a tag's index under a tag it no longer carries.
     const existing = this.cache.peek(key);
     if (existing) this.untagKey(key, existing.tags);
 
-    this.cache.set(key, { value, tags });
+    this.cache.set(key, { value, tags }, ttlMs === undefined ? undefined : { ttl: ttlMs });
     this.tagKey(key, tags);
   }
 

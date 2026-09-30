@@ -102,7 +102,9 @@ than assume it worked.
 ### Database and deployment scripts
 
 Local ones refuse a non-local `DB_HOST`; production ones read
-`.env.production.local`, never `.env`.
+`.env.production.local`, never `.env`. Your local `.env` must never hold the
+production `DB_*` values — that is how `migrations/dev/` reached the live site
+on 29 Sep 2026 (doc 43, doc 45 §1).
 
 | Script | What it does |
 |---|---|

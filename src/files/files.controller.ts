@@ -3,6 +3,7 @@ import { ApiQuery } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { MediaService } from '../media/media.service.js';
 import { Public } from '../auth/decorators/public.decorator.js';
@@ -68,7 +69,11 @@ export class FilesController {
     // write matching nothing, on the hottest read route in the API. Now
     // scoped to the kind that can actually match, and fired without
     // awaiting it so a slow write never delays the response.
-    if (asset.kind === 'pdf') {
+    // Doc 48: only an anonymous read is a public download. A signed-in
+    // (editor/admin) read is not: the admin's "Create missing previews"
+    // fetches every PDF through here to render page 1, and an editor
+    // previewing a document is not a visitor either.
+    if (asset.kind === 'pdf' && !req.user) {
       void this.mediaService.incrementDownloadCount(publicId);
     }
 
@@ -76,7 +81,7 @@ export class FilesController {
     // "View" button, opened in a new tab) shows it in the browser instead.
     // Only PDFs have a disposition at all — an image is shown inline anyway.
     const disposition = asset.kind !== 'pdf' ? null : readString(query, 'inline') === '1' ? 'inline' : 'attachment';
-    this.sendFile(res, asset.storageKey, asset.mimeType, disposition, isPrivate === 'allow-private', `${publicId}.pdf`);
+    await this.sendFile(res, asset.storageKey, asset.mimeType, disposition, isPrivate === 'allow-private', `${publicId}.pdf`);
   }
 
   @Public()
@@ -96,7 +101,9 @@ export class FilesController {
     const found = await this.mediaService.findVariant(asset.id, variant);
     if (!found) throw new NotFoundException();
 
-    this.sendFile(res, found.storageKey, 'image/webp', null, isPrivate === 'allow-private');
+    // Doc 45 §B1: a PDF's variants are its preview, which an editor can
+    // replace under the same URL — an hour's cache, not a year's immutable one.
+    await this.sendFile(res, found.storageKey, 'image/webp', null, isPrivate === 'allow-private', undefined, asset.kind === 'pdf');
   }
 
   /**
@@ -113,16 +120,31 @@ export class FilesController {
     return 'deny';
   }
 
-  private sendFile(
+  private async sendFile(
     res: Response,
     storageKey: string,
     mimeType: string,
     disposition: 'attachment' | 'inline' | null,
     isPrivate: boolean,
     pdfFilename?: string,
-  ): void {
+    replaceable = false,
+  ): Promise<void> {
+    // Doc 45 review: checked before any header is set. A missing file used to
+    // get the year-long immutable header and then a 404 from the stream error
+    // below, which a browser or Hostinger's cache could keep for a year. Thrown
+    // instead, it goes through the global filter, which sends no-store.
+    const fullPath = path.join(this.env.STORAGE_ROOT, storageKey);
+    try {
+      if (!(await stat(fullPath)).isFile()) throw new Error('not a file');
+    } catch {
+      throw new NotFoundException();
+    }
+
     res.setHeader('Content-Type', mimeType);
-    res.setHeader('Cache-Control', isPrivate ? 'private, no-store' : 'public, max-age=31536000, immutable');
+    res.setHeader(
+      'Cache-Control',
+      isPrivate ? 'private, no-store' : replaceable ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
+    );
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (disposition) {
       // The filename is the asset's public id, never `original_name`, which is
@@ -136,9 +158,15 @@ export class FilesController {
       // for this response only.
       res.removeHeader('Content-Security-Policy');
     }
-    const stream = createReadStream(path.join(this.env.STORAGE_ROOT, storageKey));
+    const stream = createReadStream(fullPath);
     stream.on('error', () => {
-      if (!res.headersSent) res.status(404);
+      // Removed between the stat above and the open: same rule, never cache the 404.
+      if (!res.headersSent) {
+        res.removeHeader('Content-Type');
+        res.removeHeader('Content-Disposition');
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(404);
+      }
       res.end();
     });
     stream.pipe(res);

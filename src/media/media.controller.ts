@@ -1,9 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
-import { ApiCookieAuth, ApiQuery } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { ApiCookieAuth, ApiExtraModels, ApiQuery } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
-import { MediaService } from './media.service.js';
+import { ASSET_PUBLIC_MEMO_TAGS, MAX_IMAGE_BYTES, MediaService } from './media.service.js';
+import { MediaIntegrityService, type IntegrityReport } from './media-integrity.service.js';
 import { SetAltTextDto } from './dto/set-alt-text.dto.js';
+import { PublicMediaAssetSchema } from './public-media-asset.js';
 import { CacheService } from '../cache/cache.service.js';
 import { declarePurger } from '../cache/cache-tag-registry.js';
 import { readPageLimit } from '../common/query/list-params.js';
@@ -20,16 +22,19 @@ const MAX_LIMIT = 100;
 
 @Controller('admin/media')
 @ApiCookieAuth()
+@ApiExtraModels(PublicMediaAssetSchema)
 export class MediaController {
   constructor(
     private readonly mediaService: MediaService,
+    private readonly integrityService: MediaIntegrityService,
     private readonly cache: CacheService,
   ) {
     // Alt text can appear on any public surface that renders this asset —
     // image bytes are immutable by publicId (no purge needed there), but an
     // alt-text correction is an accessibility fix (NFR-04) and was stale for
-    // a full TTL on every one of these before this edit.
-    declarePurger('home', 'news', 'governance', 'library', 'beneficiaries');
+    // a full TTL on every one of these before this edit. Doc 45: a PDF
+    // preview changes `previewReady` on the same surfaces.
+    declarePurger(...ASSET_PUBLIC_MEMO_TAGS);
   }
 
   @ApiQuery({ name: 'page', required: false, type: String })
@@ -86,7 +91,7 @@ export class MediaController {
   @Patch(':id')
   async setAltText(@Param('id') id: string, @Body() dto: SetAltTextDto, @Req() req: RequestContext) {
     const asset = await this.mediaService.setAltText(id, dto.altAr, dto.altEn ?? null);
-    for (const tag of ['home', 'news', 'governance', 'library', 'beneficiaries']) this.cache.purgeTag(tag);
+    for (const tag of ASSET_PUBLIC_MEMO_TAGS) this.cache.purgeTag(tag);
     req.auditContext = {
       action: 'update',
       entityType: 'media_assets',
@@ -95,6 +100,41 @@ export class MediaController {
       after: { altAr: asset.altAr, altEn: asset.altEn },
     };
     return asset;
+  }
+
+  /**
+   * Doc 45 §B1: the admin's browser renders page 1 of a PDF with pdf.js and
+   * uploads it here; it becomes the PDF's own thumb/card/full variants.
+   * Public list payloads carry `previewReady`, hence the same purge as an
+   * alt-text edit.
+   */
+  @Put(':id/preview')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_IMAGE_BYTES } }))
+  async setPreview(@Param('id') id: string, @UploadedFile() file: Express.Multer.File, @Req() req: RequestContext) {
+    if (!file?.buffer?.length) {
+      throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, 'A file is required — send it as the multipart field "file"');
+    }
+    const asset = await this.mediaService.setPdfPreview(id, file.buffer);
+    for (const tag of ASSET_PUBLIC_MEMO_TAGS) this.cache.purgeTag(tag);
+    req.auditContext = {
+      action: 'update',
+      entityType: 'media_assets',
+      entityId: id,
+      entityLabel: asset.originalName,
+      after: { previewReady: true },
+    };
+    return asset;
+  }
+
+  /**
+   * Doc 45 §B3: which assets and variants have no file on disk, and what uses
+   * them — the list to work through before deleting dead fixture rows.
+   * Read-only; cached for ten minutes, purged by any media write.
+   */
+  @Roles('admin')
+  @Get('integrity')
+  integrity(): Promise<IntegrityReport> {
+    return this.integrityService.report();
   }
 
   // B0-4: admin-only, not class-level — editors must keep list/upload/
