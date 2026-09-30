@@ -27,6 +27,7 @@ import { MailTemplate } from './mail-template.entity.js';
 import { MailLog } from './mail-log.entity.js';
 import { BeneficiaryPost } from './beneficiary-post.entity.js';
 import { BeneficiaryPostAttachment } from './beneficiary-post-attachment.entity.js';
+import { Licence } from './licence.entity.js';
 
 export {
   User,
@@ -58,9 +59,10 @@ export {
   MailLog,
   BeneficiaryPost,
   BeneficiaryPostAttachment,
+  Licence,
 };
 
-/** All 29 entities: 001_schema.sql's tables in its order, then migrations 006 and 007's. */
+/** All 30 entities: 001_schema.sql's tables in its order, then migrations 006, 007 and 010's. */
 export const entities = [
   User,
   Session,
@@ -91,4 +93,5 @@ export const entities = [
   MailLog,
   BeneficiaryPost,
   BeneficiaryPostAttachment,
+  Licence,
 ];

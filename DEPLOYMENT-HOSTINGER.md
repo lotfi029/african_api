@@ -123,6 +123,15 @@ reads it. After that deploy, the admin's "Create missing previews" action
 whose file is missing from `STORAGE_ROOT` — the list to work through before
 deleting dead rows (doc 45 §A4).
 
+`scripts/darafrica-production-010.sql` (doc 45 §E: licensing, contact and
+donate pages) comes after 009 and before the API that reads it. It turns the
+current `site_settings.licence_no` into an **unpublished** primary licence;
+from then on the licence number and authority are edited on that licence
+(Licences in the admin), and a settings save that tries to change them is
+refused with `MANAGED_BY_LICENCE`. After the deploy: attach the licence
+document and publish it, then set the map location and the donate note in
+Settings.
+
 **Never point a dev `.env` at this database.** On 29 Sep 2026 a developer
 `.env` held the production `DB_*` values next to `NODE_ENV=development`, and a
 plain `npm run migrate` loaded 005–007 **and** `003_dev_sample.sql` — the fake

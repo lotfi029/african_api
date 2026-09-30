@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { ContactMessage } from '../database/entities/contact-message.entity.js';
+import { ContactMessage, type ContactMessageType } from '../database/entities/contact-message.entity.js';
 import { MailSettings } from '../database/entities/mail-settings.entity.js';
 import { MAIL_SERVICE, type MailServiceInterface } from '../mail/mail.service.interface.js';
 import { ENV } from '../config/env.tokens.js';
@@ -10,6 +10,12 @@ import type { Locale } from '../common/request-context.js';
 import type { ContactDto } from './dto/contact.dto.js';
 
 const MIN_FORM_SECONDS = 3;
+
+const MESSAGE_TYPE_LABELS_AR: Record<ContactMessageType, string> = {
+  enquiry: 'استفسار',
+  complaint: 'شكوى',
+  suggestion: 'اقتراح',
+};
 
 @Injectable()
 export class ContactService {
@@ -48,6 +54,7 @@ export class ContactService {
         fullName: dto.fullName,
         email: dto.email,
         phone: dto.phone ?? null,
+        messageType: dto.messageType,
         message: dto.message,
         ipHash,
         userAgent: userAgent?.slice(0, 255) ?? null,
@@ -82,6 +89,10 @@ export class ContactService {
         phone: dto.phone ?? '',
         message: dto.message,
         link: `${this.env.PUBLIC_BASE_URL}/admin/submissions`,
+        // Doc 45 §E3: the seeded subject is "[{{messageType}}] …", so a
+        // complaint stands out in the inbox. Sent in Arabic, like the rest
+        // of this mail.
+        messageType: MESSAGE_TYPE_LABELS_AR[dto.messageType],
       },
       locale: 'ar',
       entity,

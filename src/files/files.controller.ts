@@ -35,6 +35,14 @@ import type { Env } from '../config/env.js';
  * available here without requiring a session for the common case (a
  * published asset, fetched anonymously).
  */
+const EXTENSION_BY_MIME: Record<string, string> = {
+  'application/pdf': 'pdf',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+};
+
 @Controller('files')
 @SkipThrottle()
 export class FilesController {
@@ -48,6 +56,13 @@ export class FilesController {
     required: false,
     type: String,
     description: 'Pass 1 to open a PDF in the browser instead of downloading it. Ignored for images.',
+  })
+  @ApiQuery({ name: 'download', required: false, type: String, description: 'Pass 1 to download the file, whatever its kind. Wins over inline.' })
+  @ApiQuery({
+    name: 'name',
+    required: false,
+    type: String,
+    description: 'Download file name (letters, digits and "-" kept, max 80). Only used when the file is sent as a download.',
   })
   @Public()
   @Get(':publicId')
@@ -74,9 +89,34 @@ export class FilesController {
 
     // docs/41 §3.6: a PDF downloads by default; `?inline=1` (the post page's
     // "View" button, opened in a new tab) shows it in the browser instead.
-    // Only PDFs have a disposition at all — an image is shown inline anyway.
-    const disposition = asset.kind !== 'pdf' ? null : readString(query, 'inline') === '1' ? 'inline' : 'attachment';
-    this.sendFile(res, asset.storageKey, asset.mimeType, disposition, isPrivate === 'allow-private', `${publicId}.pdf`);
+    // Doc 45 §E2: `?download=1` forces a download for any kind (a licence can
+    // be an image), and wins over `inline`. Without either, an image has no
+    // disposition — it is shown inline anyway.
+    const download = readString(query, 'download') === '1';
+    const disposition = download ? 'attachment' : asset.kind !== 'pdf' ? null : readString(query, 'inline') === '1' ? 'inline' : 'attachment';
+    this.sendFile(res, asset.storageKey, asset.mimeType, disposition, isPrivate === 'allow-private', this.filename(asset.publicId, asset.mimeType, readString(query, 'name')));
+  }
+
+  /**
+   * Doc 45 §E2: `?name=` lets a download carry the licence's title instead of
+   * the public id. Only letters (any script), digits and `-` survive, capped
+   * at 80 characters, and only in the header — never a path. The plain
+   * `filename=` stays ASCII (the public id when the name has no ASCII to
+   * keep); `filename*=` carries the full UTF-8 name for Arabic titles
+   * (RFC 6266 / 5987). `original_name` is still never used (B0-0).
+   */
+  private filename(publicId: string, mimeType: string, name: string | undefined): { ascii: string; utf8?: string } {
+    const ext = EXTENSION_BY_MIME[mimeType] ?? 'bin';
+    const slug = (name ?? '')
+      .normalize('NFC')
+      .replace(/[^\p{L}\p{N}-]+/gu, '-')
+      .replace(/-{2,}/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 80)
+      .replace(/-$/, '');
+    if (!slug) return { ascii: `${publicId}.${ext}` };
+    const ascii = slug.replace(/[^A-Za-z0-9-]+/g, '').replace(/^-+|-+$/g, '');
+    return { ascii: `${ascii || publicId}.${ext}`, utf8: `${slug}.${ext}` };
   }
 
   @Public()
@@ -121,7 +161,7 @@ export class FilesController {
     mimeType: string,
     disposition: 'attachment' | 'inline' | null,
     isPrivate: boolean,
-    pdfFilename?: string,
+    filename?: { ascii: string; utf8?: string },
     replaceable = false,
   ): void {
     res.setHeader('Content-Type', mimeType);
@@ -131,9 +171,12 @@ export class FilesController {
     );
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (disposition) {
-      // The filename is the asset's public id, never `original_name`, which is
-      // deliberately not public (B0-0).
-      res.setHeader('Content-Disposition', pdfFilename ? `${disposition}; filename="${pdfFilename}"` : disposition);
+      // The filename is the asset's public id or the caller's sanitised
+      // `?name=`, never `original_name`, which is deliberately not public (B0-0).
+      let header: string = disposition;
+      if (filename) header += `; filename="${filename.ascii}"`;
+      if (filename?.utf8) header += `; filename*=UTF-8''${encodeURIComponent(filename.utf8)}`;
+      res.setHeader('Content-Disposition', header);
     }
     if (disposition === 'inline') {
       // main.ts's helmet CSP (`object-src 'none'`, `default-src 'self'`) is meant

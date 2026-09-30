@@ -23,6 +23,10 @@ export const ErrorCode = {
   COVER_NOT_REFRESHABLE: 'COVER_NOT_REFRESHABLE',
   /** Doc 45 §B2: the provider's artwork could not be downloaded; the item's cover is unchanged. */
   ARTWORK_UNAVAILABLE: 'ARTWORK_UNAVAILABLE',
+  /** Doc 45 §E2: the primary licence can't be un-marked or deleted — make another licence primary first. */
+  PRIMARY_REQUIRED: 'PRIMARY_REQUIRED',
+  /** Doc 45 §E2: the licence number and authority come from the primary licence (Licences), not from site settings. */
+  MANAGED_BY_LICENCE: 'MANAGED_BY_LICENCE',
   RATE_LIMITED: 'RATE_LIMITED',
   UNSUPPORTED_PROVIDER: 'UNSUPPORTED_PROVIDER',
   SOURCE_TYPE_MISMATCH: 'SOURCE_TYPE_MISMATCH',

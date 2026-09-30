@@ -17,7 +17,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { connect, describeDbTarget, explainFatal, loadProdEnv, REPO_ROOT } from './lib/prod-env.mjs';
-import { formatBytes, orphanAssets, ORPHAN_OWNER_COUNT } from './lib/orphan-assets.mjs';
+import { formatBytes, orphanAssets } from './lib/orphan-assets.mjs';
 
 const DEFAULT_OUT = path.join(REPO_ROOT, '..', '..', 'docs', '43a-production-content-audit.md');
 
@@ -120,7 +120,7 @@ async function main() {
       '|---|---:|---:|',
       ...TABLES.map((s) => `| \`${s.table}\` | ${scanned[s.table]} | ${flagged.filter((f) => f.table === s.table).length} |`),
       '',
-      `- Media assets referenced by none of the ${ORPHAN_OWNER_COUNT} owners (same rule as \`MediaService.findUsages\`): **${orphans.count}**, ${formatBytes(orphans.originalBytes)} originals + ${formatBytes(orphans.variantBytes)} variants.`,
+      `- Media assets referenced by none of the ${orphans.ownerCount} owners (same rule as \`MediaService.findUsages\`): **${orphans.count}**, ${formatBytes(orphans.originalBytes)} originals + ${formatBytes(orphans.variantBytes)} variants.`,
       `- Library items marked unavailable (\`is_available = 0\`, the link checker got a 404): **${unavailable.length}**.`,
       '',
       '## Flagged published rows',

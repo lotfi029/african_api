@@ -15,6 +15,7 @@ import { Meeting } from '../database/entities/meeting.entity.js';
 import { BodyMember } from '../database/entities/body-member.entity.js';
 import { BeneficiaryPost } from '../database/entities/beneficiary-post.entity.js';
 import { BeneficiariesModule } from '../beneficiaries/beneficiaries.module.js';
+import { MarkdownModule } from '../common/markdown/markdown.module.js';
 import { HomeService } from './home.service.js';
 import { HomeController } from './home.controller.js';
 
@@ -37,6 +38,8 @@ import { HomeController } from './home.controller.js';
     ]),
     CacheModule,
     BeneficiariesModule,
+    // Doc 45 §E5: the donate note is Markdown, rendered and sanitised on read.
+    MarkdownModule,
   ],
   controllers: [HomeController],
   providers: [HomeService],

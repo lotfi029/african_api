@@ -2,6 +2,7 @@ import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, Primary
 import { User } from './user.entity.js';
 
 export type ContactMessageStatus = 'new' | 'handled' | 'spam';
+export type ContactMessageType = 'enquiry' | 'complaint' | 'suggestion';
 
 @Entity('contact_messages')
 @Index('ix_msgs_inbox', ['status', 'createdAt'])
@@ -17,6 +18,10 @@ export class ContactMessage {
 
   @Column({ type: 'varchar', length: 40, nullable: true })
   phone: string | null;
+
+  /** Doc 45 §E3 (migration 010) */
+  @Column({ name: 'message_type', type: 'enum', enum: ['enquiry', 'complaint', 'suggestion'] as ContactMessageType[], default: 'enquiry' })
+  messageType: ContactMessageType;
 
   @Column({ type: 'text' })
   message: string;

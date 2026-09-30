@@ -5,11 +5,29 @@ import { z } from 'zod';
 // `http:` and `javascript:` are rejected (docs/41 §1).
 const ctaUrl = z.string().url().startsWith('https://').max(500).nullable().optional();
 
+// Doc 45 §E4: the contact page's map point, with the bounds of ta3lom-api's
+// OrgLocationDto. Numbers and a label only — the frontend builds the map from
+// these; an embed URL or HTML is never accepted or stored.
+export const locationSchema = z
+  .object({
+    lat: z.number().finite().min(-90).max(90),
+    lng: z.number().finite().min(-180).max(180),
+    zoom: z.number().int().min(3).max(19),
+    labelAr: z.string().trim().min(1).max(120),
+    labelEn: z.string().trim().max(120).nullable().optional(),
+    provider: z.enum(['osm', 'google']),
+  })
+  .strict();
+
+export type SiteLocation = z.infer<typeof locationSchema>;
+
 // `introSourceType` / `introEmbedUrl` are resolved server-side from
 // `introSourceUrl` exactly like a library item (D-12) — never client-set.
 export const updateSiteSettingsSchema = z
   .object({
-    licenceNo: z.string().max(40).nullable().optional(),
+    // Doc 45 §E2: refused while a primary licence exists, unless unchanged —
+    // the primary licence writes these through (licences-admin.controller.ts).
+    licenceNo: z.string().max(60).nullable().optional(),
     authorityAr: z.string().max(191).nullable().optional(),
     authorityEn: z.string().max(191).nullable().optional(),
     foundedYear: z
@@ -32,6 +50,10 @@ export const updateSiteSettingsSchema = z
     gateTitleEn: z.string().max(191).nullable().optional(),
     gateLedeAr: z.string().nullable().optional(),
     gateLedeEn: z.string().nullable().optional(),
+    location: locationSchema.nullable().optional(),
+    // Doc 45 §E5: Markdown, rendered and sanitised when /home serves it.
+    donateNoteAr: z.string().max(20000).nullable().optional(),
+    donateNoteEn: z.string().max(20000).nullable().optional(),
   })
   .strict();
 
