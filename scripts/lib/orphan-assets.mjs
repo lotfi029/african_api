@@ -1,7 +1,7 @@
 // scripts/lib/orphan-assets.mjs — media assets that nothing references.
 //
 // "Referenced" means exactly what MediaService.findUsages()
-// (src/media/media.service.ts) means by it: the same eleven owners, the same
+// (src/media/media.service.ts) means by it: the same twelve owners, the same
 // columns. KEEP THE TWO IN SYNC — an owner added there and not here would
 // make its assets look orphaned in these reports. An orphan is not an error:
 // uploading a file and never attaching it is normal. The count is here so
@@ -21,19 +21,32 @@ const OWNERS = [
   'SELECT 1 FROM beneficiary_post_attachments o WHERE o.asset_id = a.id',
 ];
 
-export const ORPHAN_OWNER_COUNT = OWNERS.length;
+// Owners added by a migration production may not have imported yet (these
+// scripts run against production before and after each bundle): counted only
+// when their table exists.
+const LATER_OWNERS = [{ table: 'licences', sql: 'SELECT 1 FROM licences o WHERE o.asset_id = a.id' }]; // 010
 
-/** `{ count, originalBytes, variantBytes }` — read-only. */
+/** Every owner, once every migration is applied. */
+export const ORPHAN_OWNER_COUNT = OWNERS.length + LATER_OWNERS.length;
+
+/** `{ count, originalBytes, variantBytes, ownerCount }` — read-only. `ownerCount` is how many owners this database has. */
 export async function orphanAssets(connection) {
+  const [present] = await connection.query(
+    'SELECT TABLE_NAME AS t FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?)',
+    [LATER_OWNERS.map((o) => o.table)],
+  );
+  const presentTables = new Set(present.map((r) => r.t));
+  const owners = [...OWNERS, ...LATER_OWNERS.filter((o) => presentTables.has(o.table)).map((o) => o.sql)];
+
   const [[row]] = await connection.query(
     `SELECT COUNT(*) AS n,
             COALESCE(SUM(a.size_bytes), 0) AS originalBytes,
             COALESCE(SUM(v.bytes), 0) AS variantBytes
        FROM media_assets a
        LEFT JOIN (SELECT asset_id, SUM(size_bytes) AS bytes FROM media_variants GROUP BY asset_id) v ON v.asset_id = a.id
-      WHERE ${OWNERS.map((owner) => `NOT EXISTS (${owner})`).join('\n        AND ')}`,
+      WHERE ${owners.map((owner) => `NOT EXISTS (${owner})`).join('\n        AND ')}`,
   );
-  return { count: Number(row.n), originalBytes: Number(row.originalBytes), variantBytes: Number(row.variantBytes) };
+  return { count: Number(row.n), originalBytes: Number(row.originalBytes), variantBytes: Number(row.variantBytes), ownerCount: owners.length };
 }
 
 export function formatBytes(bytes) {

@@ -33,6 +33,7 @@ import { HomeModule } from './home/home.module.js';
 import { GovernanceModule } from './governance/governance.module.js';
 import { NewsModule } from './news/news.module.js';
 import { BeneficiariesModule } from './beneficiaries/beneficiaries.module.js';
+import { LicencesModule } from './licences/licences.module.js';
 import { ContactModule } from './contact/contact.module.js';
 import { SubmissionsModule } from './submissions/submissions.module.js';
 import { DonationsModule } from './donations/donations.module.js';
@@ -76,6 +77,7 @@ import { PreviewModule } from './preview/preview.module.js';
     GovernanceModule,
     NewsModule,
     BeneficiariesModule,
+    LicencesModule,
     ContactModule,
     SubmissionsModule,
     DonationsModule,

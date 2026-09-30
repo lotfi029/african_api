@@ -8,6 +8,8 @@ import type { Language, LanguageDirection } from '../database/entities/language.
 import type { ProviderSourceType } from '../database/entities/library-item.entity.js';
 import { EMPTY_LIBRARY_COUNTS, type LibraryCounts } from '../languages/library-counts.js';
 import { toPublicAsset, type PublicMediaAsset } from '../media/public-media-asset.js';
+import { locationOf } from '../site-settings/site-location.js';
+import type { SiteLocation } from '../site-settings/dto/site-settings.dto.js';
 
 // B0-3: `products` and `partners` have no public controller of their own —
 // GET /home is the only anonymous route that reads them, and it joined
@@ -99,10 +101,15 @@ export interface PublicSiteSettings {
   gateTitleEn: string | null;
   gateLedeAr: string | null;
   gateLedeEn: string | null;
+  /** Doc 45 §E4: the contact page's map point (labelAr/labelEn collapse to `label`), or null until one is set. */
+  location: SiteLocation | null;
+  /** Doc 45 §E5: the donate page's "how to donate" text, as sanitised HTML (collapses to `donateNote`). */
+  donateNoteAr: string | null;
+  donateNoteEn: string | null;
 }
 
 /** Drops `updatedBy` (a bare user id — the one field here that comes closest to credential-class) and `updater`/`updatedAt`. */
-export function toPublicSiteSettings(settings: SiteSettings): PublicSiteSettings {
+export function toPublicSiteSettings(settings: SiteSettings, renderMarkdown: (markdown: string) => string): PublicSiteSettings {
   return {
     id: settings.id,
     licenceNo: settings.licenceNo,
@@ -126,6 +133,9 @@ export function toPublicSiteSettings(settings: SiteSettings): PublicSiteSettings
     gateTitleEn: settings.gateTitleEn,
     gateLedeAr: settings.gateLedeAr,
     gateLedeEn: settings.gateLedeEn,
+    location: locationOf(settings),
+    donateNoteAr: settings.donateNoteAr?.trim() ? renderMarkdown(settings.donateNoteAr) : null,
+    donateNoteEn: settings.donateNoteEn?.trim() ? renderMarkdown(settings.donateNoteEn) : null,
   };
 }
 

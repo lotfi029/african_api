@@ -2,13 +2,16 @@ import { Column, Entity, JoinColumn, ManyToOne, PrimaryColumn, UpdateDateColumn 
 import { User } from './user.entity.js';
 import type { ProviderSourceType } from './library-item.entity.js';
 
+export type MapProvider = 'osm' | 'google';
+
 /** Singleton (CHECK id = 1) — the seed inserts the row; the service does UPDATE, never INSERT (trap 5). */
 @Entity('site_settings')
 export class SiteSettings {
   @PrimaryColumn({ type: 'bigint', unsigned: true, default: 1 })
   id: string;
 
-  @Column({ name: 'licence_no', type: 'varchar', length: 40, nullable: true })
+  /** Doc 45 §E2: written through from the primary licence once one exists (VARCHAR(60) since migration 010). */
+  @Column({ name: 'licence_no', type: 'varchar', length: 60, nullable: true })
   licenceNo: string | null;
 
   @Column({ name: 'authority_ar', type: 'varchar', length: 191, nullable: true })
@@ -71,6 +74,33 @@ export class SiteSettings {
 
   @Column({ name: 'gate_lede_en', type: 'text', nullable: true })
   gateLedeEn: string | null;
+
+  // Doc 45 §E4 (migration 010): the contact page's map point — numbers and a
+  // label only, never an embed URL. DECIMAL comes back from mysql2 as a string.
+  @Column({ name: 'map_lat', type: 'decimal', precision: 9, scale: 6, nullable: true })
+  mapLat: string | null;
+
+  @Column({ name: 'map_lng', type: 'decimal', precision: 9, scale: 6, nullable: true })
+  mapLng: string | null;
+
+  @Column({ name: 'map_zoom', type: 'tinyint', unsigned: true, nullable: true })
+  mapZoom: number | null;
+
+  @Column({ name: 'map_label_ar', type: 'varchar', length: 120, nullable: true })
+  mapLabelAr: string | null;
+
+  @Column({ name: 'map_label_en', type: 'varchar', length: 120, nullable: true })
+  mapLabelEn: string | null;
+
+  @Column({ name: 'map_provider', type: 'enum', enum: ['osm', 'google'] as MapProvider[], nullable: true })
+  mapProvider: MapProvider | null;
+
+  /** Doc 45 §E5: the donate page's "how to donate" text — Markdown, rendered and sanitised on read. */
+  @Column({ name: 'donate_note_ar', type: 'text', nullable: true })
+  donateNoteAr: string | null;
+
+  @Column({ name: 'donate_note_en', type: 'text', nullable: true })
+  donateNoteEn: string | null;
 
   @Column({ name: 'updated_by', type: 'bigint', unsigned: true, nullable: true })
   updatedBy: string | null;

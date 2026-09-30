@@ -992,6 +992,24 @@
             }
           },
           {
+            "name": "name",
+            "required": false,
+            "in": "query",
+            "description": "Download file name (letters, digits and \"-\" kept, max 80). Only used when the file is sent as a download.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "download",
+            "required": false,
+            "in": "query",
+            "description": "Pass 1 to download the file, whatever its kind. Wins over inline.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "inline",
             "required": false,
             "in": "query",
@@ -5269,6 +5287,298 @@
         ]
       }
     },
+    "/admin/licences": {
+      "post": {
+        "operationId": "LicencesAdminController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLicenceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LicencesAdmin"
+        ]
+      },
+      "get": {
+        "operationId": "LicencesAdminController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "published",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LicencesAdmin"
+        ]
+      }
+    },
+    "/admin/licences/{id}": {
+      "patch": {
+        "operationId": "LicencesAdminController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLicenceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LicencesAdmin"
+        ]
+      },
+      "delete": {
+        "operationId": "LicencesAdminController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LicencesAdmin"
+        ]
+      },
+      "get": {
+        "operationId": "LicencesAdminController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LicencesAdmin"
+        ]
+      }
+    },
+    "/admin/licences/{id}/publish": {
+      "patch": {
+        "operationId": "LicencesAdminController_publish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishLicenceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LicencesAdmin"
+        ]
+      }
+    },
+    "/admin/licences/{id}/primary": {
+      "patch": {
+        "operationId": "LicencesAdminController_makePrimary",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LicencesAdmin"
+        ]
+      }
+    },
+    "/admin/licences/reorder": {
+      "post": {
+        "operationId": "LicencesAdminController_reorder",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/admin_licencesReorderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LicencesAdmin"
+        ]
+      }
+    },
+    "/licences": {
+      "get": {
+        "operationId": "LicencesPublicController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LicencesPublic"
+        ]
+      }
+    },
+    "/licences/primary": {
+      "get": {
+        "operationId": "LicencesPublicController_primary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LicencesPublic"
+        ]
+      }
+    },
     "/contact": {
       "post": {
         "operationId": "ContactController_submit",
@@ -5297,6 +5607,20 @@
       "get": {
         "operationId": "SubmissionsController_list",
         "parameters": [
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "description": "Only contact messages of this type (doc 45 §E3); donations are left out.",
+            "schema": {
+              "enum": [
+                "enquiry",
+                "complaint",
+                "suggestion"
+              ],
+              "type": "string"
+            }
+          },
           {
             "name": "limit",
             "required": false,
@@ -7839,7 +8163,7 @@
         "properties": {
           "licenceNo": {
             "type": "string",
-            "maxLength": 40,
+            "maxLength": 60,
             "nullable": true
           },
           "authorityAr": {
@@ -7930,6 +8254,62 @@
           },
           "gateLedeEn": {
             "type": "string",
+            "nullable": true
+          },
+          "location": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "lng": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "zoom": {
+                "type": "integer",
+                "minimum": 3,
+                "maximum": 19
+              },
+              "labelAr": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "labelEn": {
+                "type": "string",
+                "maxLength": 120,
+                "nullable": true
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "osm",
+                  "google"
+                ]
+              }
+            },
+            "required": [
+              "lat",
+              "lng",
+              "zoom",
+              "labelAr",
+              "provider"
+            ],
+            "additionalProperties": false,
+            "nullable": true
+          },
+          "donateNoteAr": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "donateNoteEn": {
+            "type": "string",
+            "maxLength": 20000,
             "nullable": true
           }
         },
@@ -8240,6 +8620,155 @@
         },
         "additionalProperties": false
       },
+      "CreateLicenceDto": {
+        "type": "object",
+        "properties": {
+          "titleAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191
+          },
+          "titleEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "pattern": "^[^\\r\\n]*$"
+          },
+          "issuerAr": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "issuerEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "issuedOn": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$",
+            "nullable": true
+          },
+          "expiresOn": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$",
+            "nullable": true
+          },
+          "assetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "isPrimary": {
+            "type": "boolean"
+          },
+          "isPublished": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "titleAr",
+          "number"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateLicenceDto": {
+        "type": "object",
+        "properties": {
+          "titleAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191
+          },
+          "titleEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "pattern": "^[^\\r\\n]*$"
+          },
+          "issuerAr": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "issuerEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "issuedOn": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$",
+            "nullable": true
+          },
+          "expiresOn": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$",
+            "nullable": true
+          },
+          "assetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "isPrimary": {
+            "type": "boolean"
+          },
+          "isPublished": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      },
+      "PublishLicenceDto": {
+        "type": "object",
+        "properties": {
+          "isPublished": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "admin_licencesReorderDto": {
+        "minItems": 1,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sortOrder": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "id",
+            "sortOrder"
+          ]
+        }
+      },
       "ContactDto": {
         "type": "object",
         "properties": {
@@ -8258,6 +8787,15 @@
             "type": "string",
             "maxLength": 40,
             "nullable": true
+          },
+          "messageType": {
+            "default": "enquiry",
+            "type": "string",
+            "enum": [
+              "enquiry",
+              "complaint",
+              "suggestion"
+            ]
           },
           "message": {
             "type": "string",

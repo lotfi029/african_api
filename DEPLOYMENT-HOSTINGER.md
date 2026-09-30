@@ -123,6 +123,26 @@ reads it. After that deploy, the admin's "Create missing previews" action
 whose file is missing from `STORAGE_ROOT` — the list to work through before
 deleting dead rows (doc 45 §A4).
 
+`scripts/darafrica-production-010.sql` (doc 45 §E: licensing, contact and
+donate pages) comes after 009 and before the API that reads it. It turns the
+current `site_settings.licence_no` into an **unpublished** primary licence;
+from then on the licence number and authority are edited on that licence
+(Licences in the admin), and a settings save that tries to change them is
+refused with `MANAGED_BY_LICENCE`. After the deploy: attach the licence
+document and publish it, then set the map location and the donate note in
+Settings.
+
+**Deploy the 010 API together with the frontend's Licences screen (doc 46
+§F).** The moment 010 is imported and this API is live, the licence number
+can no longer be changed in Settings, and the only place to change it —
+Admin → Licences — arrives with that frontend release. Deployed apart, there
+is a window where nobody can change the number from the admin (the site
+keeps showing the current one; nothing breaks). If a change is needed in
+that window, make it in phpMyAdmin on both rows so they stay in step:
+`UPDATE licences SET number = '…' WHERE is_primary = 1;` and
+`UPDATE site_settings SET licence_no = '…' WHERE id = 1;`, then clear the
+API cache (Admin → Cache) or wait for its TTL.
+
 **Never point a dev `.env` at this database.** On 29 Sep 2026 a developer
 `.env` held the production `DB_*` values next to `NODE_ENV=development`, and a
 plain `npm run migrate` loaded 005–007 **and** `003_dev_sample.sql` — the fake

@@ -752,7 +752,29 @@ test('7.2: FR-V-02 hasMinutes reports whether a meeting has minutes attached, on
   }
 });
 
-test('7.4/7.5/NFR-09/task4: FR-E-04 notifyStatus (incl. notify_email unset with mail otherwise enabled), PDPL delete cascades to mail_log, and neither handle() nor remove() ever writes the submitter\'s name/email into audit_log', async () => {
+/**
+ * Doc 45 §E3, checked on the 7.4 case's submission below (a complaint with an
+ * Arabic-Indic phone): /contact is throttled to 3/hour/IP and the suite
+ * already spends all three.
+ */
+async function assertContactMessageType(row, email) {
+  const stored = await withDb(async (conn) => (await conn.query('SELECT message_type AS type, phone FROM contact_messages WHERE id = ?', [row.id]))[0][0]);
+  assert(stored?.type === 'complaint', `the type must be stored, got ${stored?.type}`);
+  assert(stored.phone === '056 1680733', `the phone must keep digits and spaces only, got ${JSON.stringify(stored.phone)}`);
+  assert(row.messageType === 'complaint', `the inbox must carry messageType, got ${row.messageType}`);
+
+  const complaints = await api('GET', '/admin/submissions?type=complaint&limit=100');
+  assert(complaints.body.data.some((s) => s.email === email), '?type=complaint must list it');
+  assert(complaints.body.data.every((s) => s.kind === 'message' && s.messageType === 'complaint'), 'a type filter must return only messages of that type');
+  const enquiries = await api('GET', '/admin/submissions?type=enquiry&limit=100');
+  assert(!enquiries.body.data.some((s) => s.email === email), '?type=enquiry must not list a complaint');
+  assert((await api('GET', '/admin/submissions?type=spam')).status === 400, 'an unknown type must 400');
+
+  const subject = await withDb(async (conn) => (await conn.query("SELECT subject FROM mail_log WHERE entity_type = 'contact_messages' AND entity_id = ? AND template_key = 'contact_notify'", [row.id]))[0][0]?.subject);
+  assert(typeof subject === 'string' && subject.startsWith('[شكوى]'), `the notification subject must start with [شكوى], got ${subject}`);
+}
+
+test('7.4/7.5/NFR-09/task4 + doc 45 §E3: FR-E-04 notifyStatus (incl. notify_email unset with mail otherwise enabled), PDPL delete cascades to mail_log, and neither handle() nor remove() ever writes the submitter\'s name/email into audit_log', async () => {
   // Combined into one test, one /contact submission: contact.controller.ts
   // throttles the public endpoint to 3/hour/IP, and I-3 and I-6 already
   // spend two of those three on a single smoke run. A fourth call here
@@ -779,7 +801,9 @@ test('7.4/7.5/NFR-09/task4: FR-E-04 notifyStatus (incl. notify_email unset with 
     const res = await fetch(`${BASE}/contact`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fullName, email, message: 'un-notified test', formRenderedAt: Date.now() - 5000 }),
+      // Doc 45 §E3 rides on this same submission (the 3/hour budget): a
+      // complaint, with a phone typed in Arabic-Indic digits.
+      body: JSON.stringify({ fullName, email, phone: ' ٠٥٦ ١٦٨-٠٧٣٣ ', messageType: 'complaint', message: 'un-notified test', formRenderedAt: Date.now() - 5000 }),
     });
     assert(res.status === 200 || res.status === 201, `contact submit failed: ${res.status}`);
 
@@ -787,6 +811,7 @@ test('7.4/7.5/NFR-09/task4: FR-E-04 notifyStatus (incl. notify_email unset with 
     const subs = await api('GET', '/admin/submissions?limit=20');
     const row = subs.body.data.find((s) => s.email === email);
     assert(row, 'submission not found in the admin list');
+    await assertContactMessageType(row, email);
     assert(row.notifyStatus === 'skipped', `expected notifyStatus 'skipped' with notify_email unset, got ${JSON.stringify(row.notifyStatus)}`);
 
     // NFR-09 precondition: the /contact submission above left at least one
@@ -2352,6 +2377,145 @@ test('doc 45 §B4: migrate refuses a remote DB_HOST before connecting (no real c
   assert(run.status === 1, `migrate must exit 1 for a remote host, got ${run.status}: ${output}`);
   assert(output.includes('Refusing to migrate a non-local DB_HOST'), `the refusal must be explicit, got: ${output}`);
   assert(!/ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|Access denied/.test(output), `migrate must exit before any connection attempt, got: ${output}`);
+});
+
+// ---------------------------------------------------------------------------
+// Doc 45 §E — licences, the contact page's message type and map, the donate note.
+
+/**
+ * A primary licence cannot be deleted through the API (by design), so the
+ * licence case snapshots the table and the licence fields of site_settings
+ * and puts them back directly.
+ */
+async function withLicenceSnapshot(fn) {
+  const snapshot = await withDb(async (conn) => {
+    const [rows] = await conn.query('SELECT id, is_primary AS isPrimary FROM licences');
+    const [[settings]] = await conn.query('SELECT licence_no AS licenceNo, authority_ar AS authorityAr, authority_en AS authorityEn FROM site_settings WHERE id = 1');
+    return { rows, settings };
+  });
+  try {
+    await fn();
+  } finally {
+    await withDb(async (conn) => {
+      const keep = snapshot.rows.map((r) => r.id);
+      await conn.query(keep.length ? 'DELETE FROM licences WHERE id NOT IN (?)' : 'DELETE FROM licences', keep.length ? [keep] : []);
+      for (const r of snapshot.rows) await conn.query('UPDATE licences SET is_primary = ? WHERE id = ?', [r.isPrimary, r.id]);
+      const s = snapshot.settings;
+      await conn.query('UPDATE site_settings SET licence_no = ?, authority_ar = ?, authority_en = ? WHERE id = 1', [s.licenceNo, s.authorityAr, s.authorityEn]);
+    });
+    // The rows above changed behind the API's back: drop its cached pages.
+    await api('DELETE', '/admin/cache');
+  }
+}
+
+test('doc 45 §E2: licences — publish gate, one primary, write-through to site settings, and the media gate', async () => {
+  await withLicenceSnapshot(async () => {
+    const pdf = await uploadPdf();
+    const img = await uploadAltImage();
+    const home = async () => (await fetch(`${BASE}/home?lang=ar`).then((r) => r.json())).settings;
+
+    // 1. Publishing needs the document — on create too.
+    const noDoc = await api('POST', '/admin/licences', { body: { titleAr: 'ترخيص بلا مستند', number: 'X-0', isPublished: true } });
+    assert(noDoc.status === 409 && noDoc.body.code === 'PUBLISH_BLOCKED' && noDoc.body.field === 'assetId', `publishing without a document must 409 PUBLISH_BLOCKED on assetId, got ${noDoc.status} ${JSON.stringify(noDoc.body)}`);
+    const badDoc = await api('POST', '/admin/licences', { body: { titleAr: 'ترخيص', number: 'X-0', assetId: '999999999' } });
+    assert(badDoc.status === 404 && badDoc.body.field === 'assetId', `an unknown document must 404 on assetId, got ${badDoc.status}`);
+
+    // 2. A primary licence writes its number and issuer through.
+    const a = await api('POST', '/admin/licences', { body: { titleAr: 'ترخيص الجمعية', titleEn: 'Association licence', number: ' A-1 ', issuerAr: 'جهة أ', assetId: pdf.id, isPrimary: true } });
+    assert(a.status === 201 && a.body.isPrimary === true && a.body.number === 'A-1', `create A failed: ${a.status} ${JSON.stringify(a.body)}`);
+    let s = await home();
+    assert(s.licenceNo === 'A-1' && s.authority === 'جهة أ', `/home must show the primary's number and issuer, got ${s.licenceNo} / ${s.authority}`);
+
+    const b = await api('POST', '/admin/licences', { body: { titleAr: 'ترخيص فرعي', number: 'B-2', assetId: img.id } });
+    assert(b.status === 201 && b.body.isPrimary === false, `create B failed: ${b.status}`);
+
+    // 3. The primary stays primary until replaced.
+    const unmark = await api('PATCH', `/admin/licences/${a.body.id}`, { body: { isPrimary: false } });
+    assert(unmark.status === 409 && unmark.body.code === 'PRIMARY_REQUIRED', `un-marking the primary must 409 PRIMARY_REQUIRED, got ${unmark.status}`);
+    const del = await api('DELETE', `/admin/licences/${a.body.id}`);
+    assert(del.status === 409 && del.body.code === 'PRIMARY_REQUIRED', `deleting the primary must 409 PRIMARY_REQUIRED, got ${del.status}`);
+
+    // 4. Making B primary clears A, and B has no issuer: the authority clears too.
+    const makeB = await api('PATCH', `/admin/licences/${b.body.id}/primary`);
+    assert(makeB.status === 200 && makeB.body.isPrimary === true, `make primary failed: ${makeB.status}`);
+    assert((await api('GET', `/admin/licences/${a.body.id}`)).body.isPrimary === false, 'the old primary must be cleared');
+    const primaries = await withDb(async (conn) => (await conn.query('SELECT COUNT(*) AS n FROM licences WHERE is_primary = 1'))[0][0].n);
+    assert(Number(primaries) === 1, `exactly one primary, got ${primaries}`);
+    s = await home();
+    assert(s.licenceNo === 'B-2' && s.authority === null, `write-through must follow the new primary (null issuer → null authority), got ${s.licenceNo} / ${s.authority}`);
+    await api('PATCH', `/admin/licences/${b.body.id}`, { body: { number: 'B-3' } });
+    assert((await home()).licenceNo === 'B-3', "a change to the primary's number must be written through");
+
+    // 5. Site settings: an unchanged full-form save is fine; a change is refused.
+    const current = (await api('GET', '/admin/settings')).body;
+    const form = { licenceNo: current.licenceNo, authorityAr: current.authorityAr, authorityEn: current.authorityEn, heroTitleAr: current.heroTitleAr, taglineAr: current.taglineAr };
+    const same = await api('PUT', '/admin/settings', { body: form });
+    assert(same.status === 200, `a settings save with the licence fields unchanged must pass, got ${same.status} ${JSON.stringify(same.body)}`);
+    const changed = await api('PUT', '/admin/settings', { body: { ...form, licenceNo: 'HAND-EDITED' } });
+    assert(changed.status === 409 && changed.body.code === 'MANAGED_BY_LICENCE' && changed.body.field === 'licenceNo', `changing the licence number in settings must 409 MANAGED_BY_LICENCE, got ${changed.status}`);
+
+    // 6. The document is gated by the licence's publish state.
+    assert((await fetch(filesUrl(pdf.publicId))).status === 404, "an unpublished licence's document must 404 anonymously");
+    assert((await fetch(filesUrl(pdf.publicId), { headers: { Cookie: admin.cookie } })).status === 200, 'a signed-in editor must still see it');
+    const pub = await api('PATCH', `/admin/licences/${a.body.id}/publish`, { body: { isPublished: true } });
+    assert(pub.status === 200, `publish A failed: ${pub.status} ${JSON.stringify(pub.body)}`);
+    assert((await fetch(filesUrl(pdf.publicId))).status === 200, "a published licence's document must be public");
+    const list = await fetch(`${BASE}/licences?lang=en`).then((r) => r.json());
+    const listedA = list.data.find((l) => l.id === a.body.id);
+    assert(listedA && listedA.title === 'Association licence' && listedA.asset?.kind === 'pdf' && listedA.asset.previewReady === false, `GET /licences must list A with its asset, got ${JSON.stringify(list)}`);
+    assert(!list.data.some((l) => l.id === b.body.id), 'an unpublished licence must not be listed');
+    assert((await fetch(`${BASE}/licences/primary`)).status === 404, 'an unpublished primary must not be served');
+    await api('PATCH', `/admin/licences/${b.body.id}/publish`, { body: { isPublished: true } });
+    const primary = await fetch(`${BASE}/licences/primary`).then((r) => r.json());
+    assert(primary.id === b.body.id && primary.number === 'B-3', `GET /licences/primary must return B, got ${JSON.stringify(primary)}`);
+
+    // 7. The media library knows the document is in use.
+    const inUse = await api('DELETE', `/admin/media/${pdf.id}`);
+    assert(inUse.status === 409 && JSON.stringify(inUse.body).includes('licences'), `deleting a licence document must 409 naming licences, got ${inUse.status} ${JSON.stringify(inUse.body)}`);
+
+    // 8. Downloads carry the licence's name; `download=1` works for an image too.
+    const named = await fetch(filesUrl(pdf.publicId, `?name=${encodeURIComponent('Association licence')}`));
+    const namedCd = named.headers.get('content-disposition') ?? '';
+    assert(namedCd.startsWith('attachment') && namedCd.includes('filename="Association-licence.pdf"'), `?name= must name the download, got ${namedCd}`);
+    const arabic = await fetch(filesUrl(img.publicId, `?download=1&name=${encodeURIComponent('ترخيص فرعي ../../etc')}`));
+    const arabicCd = arabic.headers.get('content-disposition') ?? '';
+    assert(arabicCd.startsWith('attachment') && arabicCd.includes(`filename*=UTF-8''${encodeURIComponent('ترخيص-فرعي-etc')}.png`), `an Arabic name must be sent as filename*, got ${arabicCd}`);
+    assert(!arabicCd.includes('..') && !arabicCd.includes('/'), `the name must never carry a path, got ${arabicCd}`);
+    const plainImg = await fetch(filesUrl(img.publicId));
+    assert(plainImg.headers.get('content-disposition') === null, 'an image without download=1 is still shown inline');
+
+    // 9. The non-primary one can be deleted; then the assets are free again.
+    await api('PATCH', `/admin/licences/${a.body.id}/publish`, { body: { isPublished: false } });
+    assert((await api('DELETE', `/admin/licences/${a.body.id}`)).status === 200, 'a non-primary licence can be deleted');
+    assert((await api('DELETE', `/admin/media/${pdf.id}`)).status === 200, 'its document can then be deleted');
+  });
+});
+
+test('doc 45 §E4/§E5: the map point is validated, and /home serves it with the rendered donate note', async () => {
+  const bad = await api('PUT', '/admin/settings', { body: { location: { lat: 91, lng: 46.7, zoom: 14, labelAr: 'المقر', provider: 'osm' } } });
+  assert(bad.status === 400, `a latitude over 90 must 400, got ${bad.status}`);
+  const html = await api('PUT', '/admin/settings', { body: { location: { lat: 24.7, lng: 46.7, zoom: 14, labelAr: 'المقر', provider: 'osm', embed: '<iframe>' } } });
+  assert(html.status === 400, `unknown location keys (an embed) must 400, got ${html.status}`);
+  const zoom = await api('PUT', '/admin/settings', { body: { location: { lat: 24.7, lng: 46.7, zoom: 2, labelAr: 'المقر', provider: 'osm' } } });
+  assert(zoom.status === 400, `zoom under 3 must 400, got ${zoom.status}`);
+  try {
+    const ok = await api('PUT', '/admin/settings', {
+      body: {
+        location: { lat: 24.713552, lng: 46.675296, zoom: 15, labelAr: 'مقر الجمعية', labelEn: 'Head office', provider: 'google' },
+        donateNoteAr: 'حوّل إلى **الحساب** <script>alert(1)</script>',
+        donateNoteEn: null,
+      },
+    });
+    assert(ok.status === 200, `a valid location must save, got ${ok.status} ${JSON.stringify(ok.body)}`);
+    assert(ok.body.location?.lat === 24.713552 && ok.body.location.provider === 'google' && ok.body.mapLat === undefined, `the admin shape must carry location as one object, got ${JSON.stringify(ok.body.location)}`);
+    const en = (await fetch(`${BASE}/home?lang=en`).then((r) => r.json())).settings;
+    assert(en.location?.label === 'Head office' && en.location.zoom === 15 && en.location.lng === 46.675296, `/home must expose the location collapsed, got ${JSON.stringify(en.location)}`);
+    assert(en.donateNote.includes('<strong>الحساب</strong>') && !en.donateNote.includes('<script'), `the donate note must be rendered and sanitised (falls back to Arabic), got ${en.donateNote}`);
+  } finally {
+    await api('PUT', '/admin/settings', { body: { location: null, donateNoteAr: null, donateNoteEn: null } });
+  }
+  const cleared = (await fetch(`${BASE}/home`).then((r) => r.json())).settings;
+  assert(cleared.location === null && cleared.donateNote === null, 'clearing must null both');
 });
 
 // ---------------------------------------------------------------------------

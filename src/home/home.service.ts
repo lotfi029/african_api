@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
 import { SiteSettings } from '../database/entities/site-settings.entity.js';
+import { MarkdownService } from '../common/markdown/markdown.service.js';
 import { Stat } from '../database/entities/stat.entity.js';
 import { AboutItem, type AboutItemKind } from '../database/entities/about-item.entity.js';
 import { Post } from '../database/entities/post.entity.js';
@@ -71,6 +72,7 @@ export class HomeService {
     @InjectRepository(BodyMember) private readonly bodyMemberRepo: Repository<BodyMember>,
     @InjectRepository(BeneficiaryPost) private readonly beneficiaryRepo: Repository<BeneficiaryPost>,
     private readonly beneficiaryCards: BeneficiaryCardsService,
+    private readonly markdown: MarkdownService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -218,7 +220,7 @@ export class HomeService {
       // never applied (site-settings.controller.ts throws a genuine 500 on
       // the admin side for the same case) — not a state a normal deploy
       // reaches, but toPublicSiteSettings assumes a real row.
-      settings: settings ? toPublicSiteSettings(settings) : null,
+      settings: settings ? toPublicSiteSettings(settings, (md) => this.markdown.render(md)) : null,
       stats: stats.map(toPublicStat),
       aboutItems: aboutItemsByKind,
       // B0-3: these four all join a MediaAsset relation (coverAsset/

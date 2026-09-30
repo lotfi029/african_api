@@ -21,13 +21,13 @@ import { CacheService } from '../cache/cache.service.js';
  * home), documents/body-members/doc-categories/meetings/governance-bodies
  * (governance, home), posts (home, news), products/partners/channels/stats/
  * about-items (home), and the hand-written meeting-attachments controller
- * (governance), beneficiary posts and their attachments (beneficiaries, home).
- * Tagging the memo with all five therefore covers every one
- * of the eleven FK owners `isPubliclyReadable`'s query itself enumerates —
+ * (governance), beneficiary posts and their attachments (beneficiaries, home),
+ * and licences (licensing — doc 45 §E2). Tagging the memo with all six
+ * therefore covers every one of the twelve FK owners `isPubliclyReadable`'s query itself enumerates —
  * whichever owning row's publish state actually changed, one of its
  * collection's existing purge points invalidates this memo for free.
  */
-export const ASSET_PUBLIC_MEMO_TAGS = ['home', 'news', 'governance', 'library', 'beneficiaries'];
+export const ASSET_PUBLIC_MEMO_TAGS = ['home', 'news', 'governance', 'library', 'beneficiaries', 'licensing'];
 
 /**
  * Doc 45 §B3: the storage integrity report's cache tag. Every write that
@@ -39,7 +39,7 @@ export const ASSET_PUBLIC_MEMO_TAGS = ['home', 'news', 'governance', 'library', 
 export const MEDIA_INTEGRITY_TAG = 'media-integrity';
 
 /** One `?` per asset-id reference in the two ownership queries below (library_items counts twice). */
-const OWNER_QUERY_PARAMS = 12;
+const OWNER_QUERY_PARAMS = 13;
 
 // FR-F-02 governs (your decision) — 20 MB is the outer multipart body guard
 // (main.ts / multer limits); these are the real per-kind limits checked
@@ -383,7 +383,7 @@ export class MediaService {
    * and permanently by anyone who obtained the UUID, and `sendFile` set a
    * one-year immutable cache header on it.
    *
-   * Same eleven-FK enumeration as `findUsages`, but as an existence check
+   * Same twelve-FK enumeration as `findUsages`, but as an existence check
    * joined to each owning row's `is_published` rather than a usage list —
    * an asset is publicly readable only if at least one row referencing it
    * is itself published. `meeting_attachments` has no publish flag of its
@@ -396,7 +396,7 @@ export class MediaService {
    * boolean memo store. `files.controller.ts`'s two routes are
    * `@SkipThrottle()`d as the hottest read path in the API (B1-1); without
    * this, every `/files/:publicId/:variant` request ran three queries where
-   * it used to run two — `findByPublicId` + this eleven-branch UNION +
+   * it used to run two — `findByPublicId` + this twelve-branch UNION +
    * `findVariant` — and a single twenty-cover page multiplied that into
    * sixty queries and twenty unions. See ASSET_PUBLIC_MEMO_TAGS above for
    * why those five tags are enough to have this invalidated by every
@@ -435,6 +435,7 @@ export class MediaService {
          UNION ALL SELECT 1 FROM meeting_attachments ma JOIN meetings m ON m.id = ma.meeting_id WHERE ma.asset_id = ? AND m.is_published = 1
          UNION ALL SELECT 1 FROM beneficiary_posts WHERE cover_asset_id = ? AND is_published = 1
          UNION ALL SELECT 1 FROM beneficiary_post_attachments ba JOIN beneficiary_posts bp ON bp.id = ba.post_id WHERE ba.asset_id = ? AND bp.is_published = 1
+         UNION ALL SELECT 1 FROM licences WHERE asset_id = ? AND is_published = 1
        ) AS isPublic`,
       Array<string>(OWNER_QUERY_PARAMS).fill(assetId),
     );
@@ -466,15 +467,16 @@ export class MediaService {
   }
 
   /**
-   * Every FK with ON DELETE RESTRICT pointing at media_assets, all eleven
+   * Every FK with ON DELETE RESTRICT pointing at media_assets, all twelve
    * tables (12-database.md §5 — the conformance pass added channels and
    * meeting_attachments, the two that get forgotten; beneficiary_posts and
-   * beneficiary_post_attachments joined them with migrations 006/007). ER_ROW_IS_REFERENCED_2
+   * beneficiary_post_attachments joined them with migrations 006/007, licences
+   * with 010). ER_ROW_IS_REFERENCED_2
    * (trap 3) is the backstop this query exists to make unnecessary; the
    * global filter still maps it if some future write path bypasses this.
    *
    * scripts/lib/orphan-assets.mjs (doc 43) counts unreferenced assets with
-   * the same eleven owners — add an owner here, add it there too.
+   * the same twelve owners — add an owner here, add it there too.
    */
   async findUsages(assetId: string): Promise<AssetUsage[]> {
     const rows = await this.dataSource.query<AssetUsage[]>(
@@ -490,7 +492,8 @@ export class MediaService {
                         FROM meeting_attachments WHERE asset_id = ?
        UNION ALL SELECT 'beneficiary_posts', id, title_ar FROM beneficiary_posts WHERE cover_asset_id = ?
        UNION ALL SELECT 'beneficiary_post_attachments', bp.id, bp.title_ar
-                        FROM beneficiary_post_attachments ba JOIN beneficiary_posts bp ON bp.id = ba.post_id WHERE ba.asset_id = ?`,
+                        FROM beneficiary_post_attachments ba JOIN beneficiary_posts bp ON bp.id = ba.post_id WHERE ba.asset_id = ?
+       UNION ALL SELECT 'licences',   id, title_ar FROM licences   WHERE asset_id = ?`,
       Array<string>(OWNER_QUERY_PARAMS).fill(assetId),
     );
     return rows;

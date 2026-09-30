@@ -2,11 +2,12 @@ import { Controller, Delete, Get, Param, Patch, Query, Req } from '@nestjs/commo
 import { ApiCookieAuth, ApiQuery } from '@nestjs/swagger';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import { ContactMessage } from '../database/entities/contact-message.entity.js';
+import { ContactMessage, type ContactMessageType } from '../database/entities/contact-message.entity.js';
+import { CONTACT_MESSAGE_TYPES } from '../contact/dto/contact.dto.js';
 import { MailLog } from '../database/entities/mail-log.entity.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
 import { ErrorCode } from '../common/problem-details/error-codes.js';
-import { readPageLimit } from '../common/query/list-params.js';
+import { readPageLimit, readString } from '../common/query/list-params.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import type { RequestContext } from '../common/request-context.js';
 
@@ -20,6 +21,8 @@ interface SubmissionRow {
   email: string | null;
   amountSar: string | null;
   status: string;
+  /** Doc 45 §E3: enquiry / complaint / suggestion; null for a donation. */
+  messageType: ContactMessageType | null;
   createdAt: string;
   /**
    * FR-E-04 (7.4): the latest `contact_notify` mail_log status for this
@@ -67,6 +70,12 @@ export class SubmissionsController {
 
   @ApiQuery({ name: 'page', required: false, type: String })
   @ApiQuery({ name: 'limit', required: false, type: String })
+  @ApiQuery({
+    name: 'type',
+    required: false,
+    enum: CONTACT_MESSAGE_TYPES,
+    description: 'Only contact messages of this type (doc 45 §E3); donations are left out.',
+  })
   @Get()
   async list(@Query() query: Record<string, unknown>) {
     // H1: clamp the computed offset, not just the page number — see
@@ -74,36 +83,51 @@ export class SubmissionsController {
     // shape H1 warns about, just written by hand instead of via TypeORM's
     // `.skip()`.
     const { page, limit, offset, beyondMaxOffset } = readPageLimit(query, { defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT });
+
+    // Doc 45 §E3: `?type=complaint` narrows the inbox to contact messages of
+    // that type — a donation has no message type, so it drops out.
+    const type = readString(query, 'type');
+    if (type !== undefined && !(CONTACT_MESSAGE_TYPES as readonly string[]).includes(type)) {
+      throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, `type must be one of ${CONTACT_MESSAGE_TYPES.join(', ')}`, { field: 'type' });
+    }
+    const countSql = type
+      ? 'SELECT COUNT(*) AS total FROM contact_messages WHERE message_type = ?'
+      : 'SELECT (SELECT COUNT(*) FROM contact_messages) + (SELECT COUNT(*) FROM donations) AS total';
+    const countParams = type ? [type] : [];
+
     // 30-backend-finishing-prompt.md §2.5 (task 5): `beyondMaxOffset` skips
     // the `LIMIT ? OFFSET <huge>` query (H1's point) but must not report
     // `total: 0` — the cheap COUNT-only query below still runs, so a
     // caller past the last real page is told the real total rather than
     // that the collection is empty.
     if (beyondMaxOffset) {
-      const [{ total }] = await this.dataSource.query<{ total: number }[]>(
-        'SELECT (SELECT COUNT(*) FROM contact_messages) + (SELECT COUNT(*) FROM donations) AS total',
-      );
+      const [{ total }] = await this.dataSource.query<{ total: number }[]>(countSql, countParams);
       return { data: [], total: Number(total), page, limit };
     }
 
-    const data = await this.dataSource.query<SubmissionRow[]>(
-      `SELECT 'message' AS kind, cm.id, cm.full_name AS name, cm.email, NULL AS amountSar, cm.status, cm.created_at AS createdAt,
+    const messages = `SELECT 'message' AS kind, cm.id, cm.full_name AS name, cm.email, NULL AS amountSar, cm.status, cm.message_type AS messageType, cm.created_at AS createdAt,
               (SELECT ml.status FROM mail_log ml
                 WHERE ml.entity_type = 'contact_messages' AND ml.entity_id = cm.id AND ml.template_key = 'contact_notify'
                 ORDER BY ml.created_at DESC LIMIT 1) AS notifyStatus
-         FROM contact_messages cm
+         FROM contact_messages cm`;
+    const data = type
+      ? await this.dataSource.query<SubmissionRow[]>(`${messages} WHERE cm.message_type = ? ORDER BY createdAt DESC LIMIT ? OFFSET ?`, [
+          type,
+          limit,
+          offset,
+        ])
+      : await this.dataSource.query<SubmissionRow[]>(
+          `${messages}
        UNION ALL
-       SELECT 'donation' AS kind, d.id, d.donor_name AS name, d.donor_email AS email, d.amount_sar AS amountSar, d.status, d.created_at AS createdAt,
+       SELECT 'donation' AS kind, d.id, d.donor_name AS name, d.donor_email AS email, d.amount_sar AS amountSar, d.status, NULL AS messageType, d.created_at AS createdAt,
               NULL AS notifyStatus
          FROM donations d
        ORDER BY createdAt DESC
        LIMIT ? OFFSET ?`,
-      [limit, offset],
-    );
+          [limit, offset],
+        );
 
-    const [{ total }] = await this.dataSource.query<{ total: number }[]>(
-      'SELECT (SELECT COUNT(*) FROM contact_messages) + (SELECT COUNT(*) FROM donations) AS total',
-    );
+    const [{ total }] = await this.dataSource.query<{ total: number }[]>(countSql, countParams);
 
     return { data, total: Number(total), page, limit };
   }

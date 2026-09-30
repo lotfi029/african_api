@@ -26,7 +26,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { connect, describeDbTarget, explainFatal, loadProdEnv, REPO_ROOT } from './lib/prod-env.mjs';
-import { formatBytes, orphanAssets, ORPHAN_OWNER_COUNT } from './lib/orphan-assets.mjs';
+import { formatBytes, orphanAssets } from './lib/orphan-assets.mjs';
 
 const REQUIRED_MIGRATIONS = ['005_cta_url.sql', '006_beneficiary_posts.sql', '007_beneficiary_post_attachments.sql'];
 const LIBRARY_COUNT_KEYS = ['audio', 'video', 'podcast', 'image'];
@@ -183,7 +183,7 @@ async function verifyDatabase(db) {
   const orphans = await orphanAssets(db);
   report(
     'INFO',
-    `media assets referenced by none of the ${ORPHAN_OWNER_COUNT} owners`,
+    `media assets referenced by none of the ${orphans.ownerCount} owners`,
     `${orphans.count} (${formatBytes(orphans.originalBytes)} originals + ${formatBytes(orphans.variantBytes)} variants)`,
   );
 }
