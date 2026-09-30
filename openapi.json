@@ -6133,6 +6133,66 @@
         },
         "additionalProperties": false
       },
+      "PublicMediaAsset": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Numeric id, as a string (BIGINT)."
+          },
+          "publicId": {
+            "type": "string",
+            "description": "UUID used in /files/:publicId URLs."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "pdf"
+            ]
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "widthPx": {
+            "type": "number",
+            "nullable": true,
+            "description": "Pixel width of the original; null for a PDF."
+          },
+          "heightPx": {
+            "type": "number",
+            "nullable": true,
+            "description": "Pixel height of the original; null for a PDF."
+          },
+          "previewReady": {
+            "type": "boolean",
+            "description": "Whether /files/:publicId/thumb|card|full exist: always true for an image, true for a PDF once its page-1 preview is uploaded."
+          },
+          "altAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "altEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "publicId",
+          "kind",
+          "mimeType",
+          "sizeBytes",
+          "widthPx",
+          "heightPx",
+          "previewReady",
+          "altAr",
+          "altEn"
+        ]
+      },
       "SetAltTextDto": {
         "type": "object",
         "properties": {
