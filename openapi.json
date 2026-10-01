@@ -402,6 +402,118 @@
         ]
       }
     },
+    "/admin/users": {
+      "post": {
+        "operationId": "AdminUsersController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AdminUsers"
+        ]
+      },
+      "get": {
+        "operationId": "UsersController_findAll",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Users"
+        ]
+      }
+    },
+    "/admin/users/{id}/password": {
+      "post": {
+        "operationId": "AdminUsersController_setPassword",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUserPasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AdminUsers"
+        ]
+      }
+    },
+    "/admin/users/{id}/resend-invite": {
+      "post": {
+        "operationId": "AdminUsersController_resendInvite",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AdminUsers"
+        ]
+      }
+    },
     "/admin/mail/settings": {
       "get": {
         "operationId": "MailSettingsController_get",
@@ -703,25 +815,6 @@
         ],
         "tags": [
           "MailLog"
-        ]
-      }
-    },
-    "/admin/users": {
-      "get": {
-        "operationId": "UsersController_findAll",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "cookie": []
-          }
-        ],
-        "tags": [
-          "Users"
         ]
       }
     },
@@ -1768,6 +1861,44 @@
         ]
       }
     },
+    "/admin/channels/{id}/publish": {
+      "patch": {
+        "operationId": "ChannelsController_publish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishChannelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
     "/admin/channels": {
       "get": {
         "operationId": "ChannelsController_list",
@@ -1953,44 +2084,6 @@
         },
         "responses": {
           "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "cookie": []
-          }
-        ],
-        "tags": [
-          "Channels"
-        ]
-      }
-    },
-    "/admin/channels/{id}/publish": {
-      "patch": {
-        "operationId": "ChannelsController_publish",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/admin_channelsPublishDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
             "description": ""
           }
         },
@@ -5966,7 +6059,8 @@
           },
           "newPassword": {
             "type": "string",
-            "minLength": 8
+            "minLength": 10,
+            "maxLength": 128
           }
         },
         "required": [
@@ -6008,7 +6102,8 @@
         "properties": {
           "password": {
             "type": "string",
-            "minLength": 8
+            "minLength": 10,
+            "maxLength": 128
           }
         },
         "required": [
@@ -6035,7 +6130,116 @@
         "properties": {
           "password": {
             "type": "string",
-            "minLength": 8
+            "minLength": 10,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "CreateUserDto": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "password"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 191,
+                "format": "email",
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "admin",
+                  "editor"
+                ]
+              },
+              "password": {
+                "type": "string",
+                "minLength": 10,
+                "maxLength": 128
+              },
+              "mustChangePassword": {
+                "type": "boolean"
+              },
+              "notify": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode",
+              "name",
+              "email",
+              "role",
+              "password"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "invite"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 191,
+                "format": "email",
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "admin",
+                  "editor"
+                ]
+              }
+            },
+            "required": [
+              "mode",
+              "name",
+              "email",
+              "role"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "SetUserPasswordDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 128
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "revokeSessions": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -6698,6 +6902,15 @@
         },
         "additionalProperties": false
       },
+      "PublishChannelDto": {
+        "type": "object",
+        "properties": {
+          "isPublished": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "admin_channelsCreateDto": {
         "type": "object",
         "properties": {
@@ -6732,7 +6945,43 @@
             "maxLength": 255,
             "nullable": true
           },
+          "icon": {
+            "type": "string",
+            "enum": [
+              "whatsapp",
+              "telegram",
+              "signal",
+              "messenger",
+              "facebook",
+              "instagram",
+              "x",
+              "threads",
+              "tiktok",
+              "snapchat",
+              "linkedin",
+              "pinterest",
+              "reddit",
+              "discord",
+              "tumblr",
+              "youtube",
+              "vimeo",
+              "soundcloud",
+              "spotify",
+              "apple-podcasts",
+              "anghami",
+              "website",
+              "phone",
+              "email",
+              "address",
+              "map",
+              "hours",
+              null
+            ],
+            "nullable": true
+          },
           "iconAssetId": {
+            "deprecated": true,
+            "description": "Deprecated: use `icon`.",
             "type": "string",
             "nullable": true
           },
@@ -6807,7 +7056,43 @@
             "maxLength": 255,
             "nullable": true
           },
+          "icon": {
+            "type": "string",
+            "enum": [
+              "whatsapp",
+              "telegram",
+              "signal",
+              "messenger",
+              "facebook",
+              "instagram",
+              "x",
+              "threads",
+              "tiktok",
+              "snapchat",
+              "linkedin",
+              "pinterest",
+              "reddit",
+              "discord",
+              "tumblr",
+              "youtube",
+              "vimeo",
+              "soundcloud",
+              "spotify",
+              "apple-podcasts",
+              "anghami",
+              "website",
+              "phone",
+              "email",
+              "address",
+              "map",
+              "hours",
+              null
+            ],
+            "nullable": true
+          },
           "iconAssetId": {
+            "deprecated": true,
+            "description": "Deprecated: use `icon`.",
             "type": "string",
             "nullable": true
           },
@@ -6818,15 +7103,6 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
-          }
-        },
-        "additionalProperties": false
-      },
-      "admin_channelsPublishDto": {
-        "type": "object",
-        "properties": {
-          "isPublished": {
-            "type": "boolean"
           }
         },
         "additionalProperties": false
