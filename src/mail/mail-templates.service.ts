@@ -15,6 +15,32 @@ export interface RenderedMail {
   text: string;
 }
 
+/** Arabic letters, including the presentation forms some keyboards produce. */
+const ARABIC_RE = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
+
+/** A Markdown thematic break on its own line — the section separator in a bilingual template. */
+const SECTION_BREAK_RE = /^[ \t]*---[ \t]*$/m;
+
+/**
+ * Doc 49 §5.4: the mail HTML carried no direction, so how an Arabic email
+ * read was left to each mail client. The Markdown source is split on `---`
+ * lines, each section rendered (sanitised) on its own and wrapped
+ * right-to-left when it holds Arabic text, left-to-right otherwise, so a
+ * bilingual body (user_created: Arabic, a rule, English) reads correctly in
+ * both halves. The wrappers and the <hr> between sections are added after
+ * sanitising, so DOMPurify's allow-lists are unchanged (it allows neither).
+ */
+export function renderWithTextDirection(markdown: string, render: (md: string) => string): string {
+  return markdown
+    .split(SECTION_BREAK_RE)
+    .filter((section) => section.trim())
+    .map((section) => {
+      const ar = ARABIC_RE.test(section);
+      return `<div dir="${ar ? 'rtl' : 'ltr'}" lang="${ar ? 'ar' : 'en'}">${render(section)}</div>`;
+    })
+    .join('<hr>');
+}
+
 @Injectable()
 export class MailTemplatesService {
   constructor(
@@ -76,7 +102,7 @@ export class MailTemplatesService {
       // arrive — see render-template.ts's substituteMarkdown for the full
       // reasoning, including why this also fixes a dead link in three of
       // the five seeded templates.
-      html: this.markdown.render(substituteMarkdown(bodySource, vars)),
+      html: renderWithTextDirection(substituteMarkdown(bodySource, vars), (md) => this.markdown.render(md)),
       text: substitutePlain(bodySource, vars),
     };
   }

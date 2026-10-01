@@ -11,6 +11,9 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { Public } from './decorators/public.decorator.js';
 import { Roles } from './decorators/roles.decorator.js';
+import { AllowDuringPasswordChange } from './decorators/allow-during-password-change.decorator.js';
+import { ACCOUNT_WRITE_THROTTLE } from './admin-users.controller.js';
+import { auditUser } from '../users/audit-user.js';
 import { computeCsrfToken } from './csrf.util.js';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
@@ -41,6 +44,7 @@ export class AuthController {
     return { user: result.user, csrfToken: result.csrfToken };
   }
 
+  @AllowDuringPasswordChange()
   @ApiCookieAuth()
   @Post('auth/logout')
   async logout(@Req() req: RequestContext, @Res({ passthrough: true }) res: Response) {
@@ -50,6 +54,7 @@ export class AuthController {
     return { ok: true };
   }
 
+  @AllowDuringPasswordChange()
   @ApiCookieAuth()
   @Get('me')
   async me(@Req() req: RequestContext) {
@@ -60,12 +65,14 @@ export class AuthController {
     };
   }
 
+  @AllowDuringPasswordChange()
   @ApiCookieAuth()
   @Get('auth/sessions')
   listSessions(@Req() req: RequestContext) {
     return this.authService.listSessions(req.user!.id, req.sessionId!);
   }
 
+  @AllowDuringPasswordChange()
   @ApiCookieAuth()
   @Delete('auth/sessions/:id')
   async endSession(@Param('id') id: string, @Req() req: RequestContext) {
@@ -74,6 +81,7 @@ export class AuthController {
     return { ok: true };
   }
 
+  @AllowDuringPasswordChange()
   @ApiCookieAuth()
   @Delete('auth/sessions')
   async endOtherSessions(@Req() req: RequestContext) {
@@ -82,6 +90,7 @@ export class AuthController {
     return { ended: count };
   }
 
+  @AllowDuringPasswordChange()
   @ApiCookieAuth()
   @Patch('auth/password')
   async changePassword(@Body() dto: ChangePasswordDto, @Req() req: RequestContext) {
@@ -90,13 +99,16 @@ export class AuthController {
     return { ok: true };
   }
 
+  // Kept for compatibility; the admin now creates accounts through
+  // POST /admin/users (mode: 'invite' calls this same AuthService.invite).
   @Roles('admin')
+  @Throttle(ACCOUNT_WRITE_THROTTLE)
   @ApiCookieAuth()
   @Post('auth/invite')
   async invite(@Body() dto: InviteDto, @Req() req: RequestContext) {
     const inviter = await this.usersService.findById(req.user!.id);
     const created = await this.authService.invite(toPublicUser(inviter), dto.email, dto.name, dto.role);
-    req.auditContext = { action: 'create', entityType: 'users', entityId: created.id, entityLabel: created.name, after: created };
+    req.auditContext = { action: 'create', entityType: 'users', entityId: created.id, entityLabel: created.name, after: auditUser(created, { mode: 'invite' }) };
     return created;
   }
 

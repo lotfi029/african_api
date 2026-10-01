@@ -33,6 +33,10 @@ export class User {
   @Column({ name: 'is_locked', type: 'boolean', default: false })
   isLocked: boolean;
 
+  /** Doc 49 §5: set when an admin creates the account (or sets its password); every admin route but me/logout/change-password answers 403 until the user changes it. */
+  @Column({ name: 'must_change_password', type: 'boolean', default: false })
+  mustChangePassword: boolean;
+
   @Column({ name: 'failed_logins', type: 'smallint', unsigned: true, default: 0 })
   failedLogins: number;
 

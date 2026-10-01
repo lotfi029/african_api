@@ -28,6 +28,14 @@ export const ErrorCode = {
   /** Doc 45 §E2: the licence number and authority come from the primary licence (Licences), not from site settings. */
   MANAGED_BY_LICENCE: 'MANAGED_BY_LICENCE',
   RATE_LIMITED: 'RATE_LIMITED',
+  /** Doc 49 §5.2: the password breaks the shared policy; `rule` says which (repeated_char, contains_identity, common). */
+  WEAK_PASSWORD: 'WEAK_PASSWORD',
+  /** Doc 49 §5.3: another account already uses this email (compared case-insensitively). */
+  EMAIL_TAKEN: 'EMAIL_TAKEN',
+  /** Doc 49 §5.3: resend-invite on an account that has already set its password. */
+  ALREADY_ACTIVE: 'ALREADY_ACTIVE',
+  /** Doc 49 §5.3: the account must change its password before using any other admin route. */
+  PASSWORD_CHANGE_REQUIRED: 'PASSWORD_CHANGE_REQUIRED',
   UNSUPPORTED_PROVIDER: 'UNSUPPORTED_PROVIDER',
   SOURCE_TYPE_MISMATCH: 'SOURCE_TYPE_MISMATCH',
   UNKNOWN_VARIABLE: 'UNKNOWN_VARIABLE',
