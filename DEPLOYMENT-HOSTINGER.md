@@ -4,14 +4,14 @@ Target as of 21 September 2026:
 
 | | |
 |---|---|
-| Site | `api.darafrica.org` (Node.js website, `addon` vhost) |
+| Site | `api.africadawah.org` (Node.js website, `addon` vhost) |
 | hPanel user | `u915282432` |
-| App root on disk | `/home/u915282432/domains/api.darafrica.org/hbuilds/versions/<build-uuid>/nodejs` |
+| App root on disk | `/home/u915282432/domains/api.africadawah.org/hbuilds/versions/<build-uuid>/nodejs` |
 | Runtime | LiteSpeed `lsnode.js`, Node **v24.6.0** (hPanel calls it "24") |
 | Deploy source | Git auto-deploy — `lotfi029/african_api`, branch `main` |
 | Database | `u915282432_african_db` on `srv2081.hstgr.io:3306` (**MariaDB**) |
 | DB user | `u915282432_african_api` |
-| Frontend origin | `darafrica.org` (registered, not yet deployed) |
+| Frontend origin | `africadawah.org` (registered, not yet deployed) |
 
 **Pushing to `main` deploys to production.** Git auto-deployment is already
 connected, so a merge is a release. There is no staging site.
@@ -55,7 +55,7 @@ at files that are no longer served.
 Set it to a path that survives deploys:
 
 ```
-STORAGE_ROOT=/home/u915282432/domains/api.darafrica.org/storage/assets
+STORAGE_ROOT=/home/u915282432/domains/api.africadawah.org/storage/assets
 ```
 
 The directory does not need to be created by hand:
@@ -238,12 +238,12 @@ SESSION_COOKIE_NAME=ha_sid
 SESSION_IDLE_HOURS=8
 SESSION_ABSOLUTE_DAYS=30
 APP_ENCRYPTION_KEY=<32 bytes, base64 — see below>
-STORAGE_ROOT=/home/u915282432/domains/api.darafrica.org/storage/assets
-BOOTSTRAP_ADMIN_EMAIL=admin@darafrica.org
+STORAGE_ROOT=/home/u915282432/domains/api.africadawah.org/storage/assets
+BOOTSTRAP_ADMIN_EMAIL=admin@africadawah.org
 BOOTSTRAP_ADMIN_PASSWORD=<strong, at least 8 characters>
 IP_HASH_SALT=<random, permanent>
-CORS_ORIGINS=https://darafrica.org,https://www.darafrica.org
-PUBLIC_BASE_URL=https://api.darafrica.org
+CORS_ORIGINS=https://africadawah.org,https://www.africadawah.org
+PUBLIC_BASE_URL=https://api.africadawah.org
 CACHE_TTL_SECONDS=60
 CACHE_MAX_ENTRIES=500
 FEATURE_DONATIONS=false
@@ -351,8 +351,8 @@ checks without the clicking.
 ## 4. Verifying a deploy
 
 ```bash
-curl -i https://api.darafrica.org/health
-curl -i https://api.darafrica.org/health/ready
+curl -i https://api.africadawah.org/health
+curl -i https://api.africadawah.org/health/ready
 ```
 
 `/health/ready` is the one that matters — it checks the database connection
@@ -363,14 +363,14 @@ Then confirm the things that are easy to get wrong and silent when wrong:
 
 ```bash
 # Swagger must NOT be served in production.
-curl -s -o /dev/null -w '%{http_code}\n' https://api.darafrica.org/api/docs
+curl -s -o /dev/null -w '%{http_code}\n' https://api.africadawah.org/api/docs
 
 # A public endpoint behind the versioned prefix.
-curl -s -o /dev/null -w '%{http_code}\n' https://api.darafrica.org/api/v1/home
+curl -s -o /dev/null -w '%{http_code}\n' https://api.africadawah.org/api/v1/home
 
 # CORS preflight from the real frontend origin.
-curl -si -X OPTIONS https://api.darafrica.org/api/v1/home \
-  -H 'Origin: https://darafrica.org' \
+curl -si -X OPTIONS https://api.africadawah.org/api/v1/home \
+  -H 'Origin: https://africadawah.org' \
   -H 'Access-Control-Request-Method: GET' | grep -i access-control-allow
 ```
 
