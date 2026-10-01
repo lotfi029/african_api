@@ -8,6 +8,7 @@ import type { Language, LanguageDirection } from '../database/entities/language.
 import type { ProviderSourceType } from '../database/entities/library-item.entity.js';
 import { EMPTY_LIBRARY_COUNTS, type LibraryCounts } from '../languages/library-counts.js';
 import { toPublicAsset, type PublicMediaAsset } from '../media/public-media-asset.js';
+import { buildChannelHref, publicIconFor, type ChannelIcon } from '../channels/channel-icons.js';
 import { locationOf } from '../site-settings/site-location.js';
 import type { SiteLocation } from '../site-settings/dto/site-settings.dto.js';
 
@@ -192,8 +193,16 @@ export interface PublicChannel {
   labelAr: string;
   labelEn: string | null;
   value: string | null;
+  /** The stored link, as before. Prefer `href`. */
   url: string | null;
-  /** The raw FK, not a joined asset — nothing on `/home` joins `iconAsset` (unlike coverAsset/imageAsset/logoAsset/photoAsset elsewhere), matching the frontend's declared shape. */
+  /** Doc 49 §4: always set — the stored key, or the type's default (defaultIconFor). */
+  icon: ChannelIcon;
+  /** Doc 49 §4.3: the link to render, built server-side (tel:, https://wa.me/, mailto:, the https social link); null for address and hours. */
+  href: string | null;
+  /**
+   * Deprecated (doc 49 §4.2): replaced by `icon`, removed in a later release.
+   * The raw FK, not a joined asset — nothing on `/home` joins `iconAsset`.
+   */
   iconAssetId: string | null;
   sortOrder: number;
 }
@@ -206,6 +215,8 @@ export function toPublicChannel(channel: Channel): PublicChannel {
     labelEn: channel.labelEn,
     value: channel.value,
     url: channel.url,
+    icon: publicIconFor(channel.type, channel.icon),
+    href: buildChannelHref(channel),
     iconAssetId: channel.iconAssetId,
     sortOrder: channel.sortOrder,
   };

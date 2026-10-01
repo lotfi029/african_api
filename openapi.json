@@ -1768,6 +1768,44 @@
         ]
       }
     },
+    "/admin/channels/{id}/publish": {
+      "patch": {
+        "operationId": "ChannelsController_publish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishChannelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
     "/admin/channels": {
       "get": {
         "operationId": "ChannelsController_list",
@@ -1953,44 +1991,6 @@
         },
         "responses": {
           "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "cookie": []
-          }
-        ],
-        "tags": [
-          "Channels"
-        ]
-      }
-    },
-    "/admin/channels/{id}/publish": {
-      "patch": {
-        "operationId": "ChannelsController_publish",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/admin_channelsPublishDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
             "description": ""
           }
         },
@@ -6698,6 +6698,15 @@
         },
         "additionalProperties": false
       },
+      "PublishChannelDto": {
+        "type": "object",
+        "properties": {
+          "isPublished": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "admin_channelsCreateDto": {
         "type": "object",
         "properties": {
@@ -6732,7 +6741,43 @@
             "maxLength": 255,
             "nullable": true
           },
+          "icon": {
+            "type": "string",
+            "enum": [
+              "whatsapp",
+              "telegram",
+              "signal",
+              "messenger",
+              "facebook",
+              "instagram",
+              "x",
+              "threads",
+              "tiktok",
+              "snapchat",
+              "linkedin",
+              "pinterest",
+              "reddit",
+              "discord",
+              "tumblr",
+              "youtube",
+              "vimeo",
+              "soundcloud",
+              "spotify",
+              "apple-podcasts",
+              "anghami",
+              "website",
+              "phone",
+              "email",
+              "address",
+              "map",
+              "hours",
+              null
+            ],
+            "nullable": true
+          },
           "iconAssetId": {
+            "deprecated": true,
+            "description": "Deprecated: use `icon`.",
             "type": "string",
             "nullable": true
           },
@@ -6807,7 +6852,43 @@
             "maxLength": 255,
             "nullable": true
           },
+          "icon": {
+            "type": "string",
+            "enum": [
+              "whatsapp",
+              "telegram",
+              "signal",
+              "messenger",
+              "facebook",
+              "instagram",
+              "x",
+              "threads",
+              "tiktok",
+              "snapchat",
+              "linkedin",
+              "pinterest",
+              "reddit",
+              "discord",
+              "tumblr",
+              "youtube",
+              "vimeo",
+              "soundcloud",
+              "spotify",
+              "apple-podcasts",
+              "anghami",
+              "website",
+              "phone",
+              "email",
+              "address",
+              "map",
+              "hours",
+              null
+            ],
+            "nullable": true
+          },
           "iconAssetId": {
+            "deprecated": true,
+            "description": "Deprecated: use `icon`.",
             "type": "string",
             "nullable": true
           },
@@ -6818,15 +6899,6 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
-          }
-        },
-        "additionalProperties": false
-      },
-      "admin_channelsPublishDto": {
-        "type": "object",
-        "properties": {
-          "isPublished": {
-            "type": "boolean"
           }
         },
         "additionalProperties": false
