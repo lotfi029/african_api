@@ -1,5 +1,5 @@
 import { Controller, Get, Inject, Param, Query, Req, UseInterceptors } from '@nestjs/common';
-import { ApiQuery } from '@nestjs/swagger';
+import { ApiNotFoundResponse, ApiOkResponse, ApiQuery } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -24,11 +24,17 @@ import { Document } from '../database/entities/document.entity.js';
 import {
   toPublicGovernanceBody,
   toPublicBodyMember,
+  toPublicBodyMemberDetail,
+  PublicBodyMemberDetailSchema,
+  type PublicBodyMemberDetail,
   toPublicMeeting,
   toPublicMeetingAttachment,
   toPublicDocCategory,
   toPublicDocument,
 } from './public-governance.js';
+
+/** Doc 49 §3.3: a BIGINT UNSIGNED id; anything else is a 404 before it reaches the database. */
+const MEMBER_ID_RE = /^[1-9]\d{0,19}$/;
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -90,6 +96,29 @@ export class GovernanceController {
       take: limit,
     });
     return { body: toPublicGovernanceBody(body), members: members.map(toPublicBodyMember), total, page, limit };
+  }
+
+  /**
+   * Doc 49 §3.3: one member's profile page — the card plus the rendered
+   * body. A 404 unless the member and its governance body are both
+   * published, or `?preview=` carries a token minted for this member
+   * (`collection=body_members`), same as the meeting detail below.
+   */
+  @ApiQuery({ name: 'preview', required: false, type: String, description: 'FR-G-05: a token from GET /admin/preview-token?collection=body_members, lets this show an unpublished member.' })
+  @ApiOkResponse({ type: PublicBodyMemberDetailSchema })
+  @ApiNotFoundResponse({ description: 'Unknown or malformed id, or the member or its body is unpublished.' })
+  @Public()
+  @Get('members/:id')
+  @UseInterceptors(CacheInterceptor)
+  @CacheTags('governance')
+  // `preview` bypasses the cache before the key is built (see
+  // news.controller.ts's bySlug), so the key varies on the path alone.
+  @CacheKeyParams()
+  async member(@Param('id') id: string, @Query() query: Record<string, unknown>): Promise<PublicBodyMemberDetail> {
+    if (!MEMBER_ID_RE.test(id)) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Not found');
+    const member = await this.memberRepo.findOne({ where: { id }, relations: { photoAsset: true, body: true } });
+    if (!member?.body || !this.isMemberVisible(member, query)) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Not found');
+    return toPublicBodyMemberDetail(member as BodyMember & { body: GovernanceBody }, (md) => this.markdown.render(md));
   }
 
   @ApiQuery({ name: 'page', required: false, type: String })
@@ -191,6 +220,13 @@ export class GovernanceController {
     const body = await this.bodyRepo.findOne({ where: { slug, isPublished: true } });
     if (!body) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Not found');
     return body;
+  }
+
+  /** A preview token unlocks an unpublished member, and a member of an unpublished body. */
+  private isMemberVisible(member: BodyMember, query: Record<string, unknown>): boolean {
+    if (member.isPublished && member.body?.isPublished) return true;
+    const token = readString(query, 'preview');
+    return !!token && verifyPreviewToken(this.env.APP_ENCRYPTION_KEY, 'body_members', member.id, token);
   }
 
   private isMeetingVisible(meeting: Meeting, query: Record<string, unknown>): boolean {

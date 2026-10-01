@@ -2763,6 +2763,119 @@ test('doc 48/49 §6: the primary licence seeded by migration 010 can be given it
 });
 
 // ---------------------------------------------------------------------------
+// Doc 49 — member profiles (PR B)
+
+async function withGovernanceBody(fn, { isPublished = true } = {}) {
+  const slug = `smoke-body-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  const body = await api('POST', '/admin/bodies', { body: { slug, nameAr: 'هيئة اختبار', nameEn: 'Test body', isPublished } });
+  assert(body.status === 201, `body create failed: ${body.status} ${JSON.stringify(body.body)}`);
+  try {
+    return await fn(body.body);
+  } finally {
+    // Members cascade with their body (fk_members_body ON DELETE CASCADE).
+    await api('DELETE', `/admin/bodies/${body.body.id}`);
+  }
+}
+
+test('doc 49 §3: a member profile — brief/body/phone/email on create, the list shows the card without the body, the detail renders it', async () => {
+  await withGovernanceBody(async (gb) => {
+    const photo = await uploadAltImage();
+    const created = await api('POST', '/admin/members', {
+      body: {
+        bodyId: gb.id,
+        nameAr: 'سعاد',
+        roleAr: 'رئيسة المجلس',
+        roleEn: 'Chair',
+        photoAssetId: photo.id,
+        briefAr: '  نبذة قصيرة  ',
+        bodyAr: '## السيرة\n\nخبرة **طويلة** <script>alert(1)</script>',
+        phone: ' +966 (11) 555-0100 ',
+        email: ' Chair@Example.ORG ',
+        isPublished: true,
+      },
+    });
+    assert(created.status === 201, `create failed: ${created.status} ${JSON.stringify(created.body)}`);
+    const m = created.body;
+    assert(m.briefAr === 'نبذة قصيرة' && m.phone === '+966 (11) 555-0100' && m.email === 'chair@example.org', `brief/phone trimmed and email lowercased, got ${JSON.stringify([m.briefAr, m.phone, m.email])}`);
+
+    const bare = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'عضو', roleAr: 'عضو', phone: '', email: '', briefAr: '', sortOrder: 2 } });
+    assert(bare.status === 201 && bare.body.phone === null && bare.body.email === null && bare.body.briefAr === null, `empty phone/email/brief must be stored as null, got ${bare.status} ${JSON.stringify(bare.body)}`);
+
+    const list = await fetch(`${BASE}/governance/bodies/${gb.slug}/members?lang=en`).then((r) => r.json());
+    const card = list.members.find((x) => x.id === m.id);
+    assert(card && card.brief === 'نبذة قصيرة' && card.hasProfile === true && card.phone === '+966 (11) 555-0100' && card.email === 'chair@example.org', `the card must carry brief (en falls back to ar), contacts and hasProfile, got ${JSON.stringify(card)}`);
+    assert(card.role === 'Chair', `role is the job title, collapsed, got ${card.role}`);
+    assert(!('body' in card) && !('bodyAr' in card), 'the list must not carry the body');
+    assert(list.members.find((x) => x.id === bare.body.id)?.hasProfile === false, 'a member with no brief or body has no profile');
+
+    const res = await fetch(`${BASE}/governance/members/${m.id}?lang=ar`);
+    assert(res.status === 200, `detail failed: ${res.status}`);
+    const detail = await res.json();
+    assert(detail.body.includes('<strong>طويلة</strong>') && !detail.body.includes('<script'), `the body must be rendered and sanitised, got ${detail.body}`);
+    assert(detail.governanceBody?.slug === gb.slug && detail.governanceBody.name === 'هيئة اختبار', `the detail names its body, got ${JSON.stringify(detail.governanceBody)}`);
+    assert(detail.photoAsset?.publicId === photo.publicId && detail.hasProfile === true, 'the detail carries the card fields');
+    assert(res.headers.get('cache-control')?.includes('public'), `the detail is a cached public route, got ${res.headers.get('cache-control')}`);
+
+    // Editing the profile is visible at once (the governance tag is purged).
+    await api('PATCH', `/admin/members/${m.id}`, { body: { briefAr: 'نبذة محدثة' } });
+    const edited = await fetch(`${BASE}/governance/members/${m.id}`).then((r) => r.json());
+    assert(edited.brief === 'نبذة محدثة', `an edit must purge the cached detail, got ${edited.brief}`);
+
+    // A sort-only PATCH on a published member always passes.
+    const sorted = await api('PATCH', `/admin/members/${m.id}`, { body: { sortOrder: 9 } });
+    assert(sorted.status === 200, `a sort-only PATCH must pass, got ${sorted.status}`);
+  });
+});
+
+test('doc 49 §3: member detail 404s for a malformed id, an unknown id, an unpublished member and a member of an unpublished body; a preview token unlocks a draft', async () => {
+  for (const bad of ['abc', '0', '1.5', '-1', '123456789012345678901', "1'or'1"]) {
+    const res = await fetch(`${BASE}/governance/members/${encodeURIComponent(bad)}`);
+    assert(res.status === 404, `a malformed id (${bad}) must 404, got ${res.status}`);
+    const body = await res.json();
+    assert(body.code === 'NOT_FOUND', `a malformed id must be a problem-details 404, got ${JSON.stringify(body)}`);
+  }
+  assert((await fetch(`${BASE}/governance/members/999999999`)).status === 404, 'an unknown id must 404');
+
+  await withGovernanceBody(async (gb) => {
+    const draft = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'مسودة', roleAr: 'عضو', isPublished: false } });
+    assert(draft.status === 201, `create failed: ${draft.status}`);
+    assert((await fetch(`${BASE}/governance/members/${draft.body.id}`)).status === 404, 'an unpublished member must 404');
+    const minted = await api('GET', `/admin/preview-token?collection=body_members&id=${draft.body.id}`);
+    assert(minted.status === 200, `minting a body_members preview token failed: ${minted.status} ${JSON.stringify(minted.body)}`);
+    const preview = await fetch(`${BASE}/governance/members/${draft.body.id}?preview=${minted.body.token}`);
+    assert(preview.status === 200 && preview.headers.get('cache-control') === 'private, no-store', `a preview token must unlock the draft, uncached, got ${preview.status} ${preview.headers.get('cache-control')}`);
+    assert((await fetch(`${BASE}/governance/members/${draft.body.id}`)).status === 404, 'the preview must not be cached for anonymous readers');
+  });
+
+  await withGovernanceBody(
+    async (gb) => {
+      const live = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'عضو', roleAr: 'عضو', isPublished: true } });
+      assert(live.status === 201, `create failed: ${live.status}`);
+      assert((await fetch(`${BASE}/governance/members/${live.body.id}`)).status === 404, 'a published member of an unpublished body must 404');
+    },
+    { isPublished: false },
+  );
+});
+
+test('doc 49 §3.2: member contact fields are validated — a bad phone or email is a 400 on that field', async () => {
+  await withGovernanceBody(async (gb) => {
+    for (const [field, value] of [
+      ['phone', '12ab34'],
+      ['phone', '123'],
+      ['phone', '1'.repeat(31)],
+      ['email', 'not-an-email'],
+      ['briefAr', 'x'.repeat(601)],
+    ]) {
+      const res = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'عضو', roleAr: 'عضو', [field]: value } });
+      assert(res.status === 400 && res.body.code === 'VALIDATION_FAILED', `${field}=${value.slice(0, 20)} must 400, got ${res.status}`);
+      assert(res.body.issues?.some((i) => i.path?.[0] === field), `the issue must name ${field}, got ${JSON.stringify(res.body.issues)}`);
+    }
+    const blank = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: '   ', roleAr: 'عضو' } });
+    assert(blank.status === 400, `a blank name must 400, got ${blank.status}`);
+  });
+});
+
+// ---------------------------------------------------------------------------
 
 // Doc 43 T1: withDb() writes and deletes rows directly (auth_tokens,
 // redirects, …), so the database behind it must be a local one. The API is

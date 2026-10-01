@@ -5114,6 +5114,48 @@
         ]
       }
     },
+    "/governance/members/{id}": {
+      "get": {
+        "operationId": "GovernanceController_member",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "preview",
+            "required": false,
+            "in": "query",
+            "description": "FR-G-05: a token from GET /admin/preview-token?collection=body_members, lets this show an unpublished member.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicBodyMemberDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or malformed id, or the member or its body is unpublished."
+          }
+        },
+        "tags": [
+          "Governance"
+        ]
+      }
+    },
     "/governance/bodies/{slug}/meetings": {
       "get": {
         "operationId": "GovernanceController_meetings",
@@ -5852,7 +5894,8 @@
                 "posts",
                 "library_items",
                 "meetings",
-                "beneficiary_posts"
+                "beneficiary_posts",
+                "body_members"
               ],
               "type": "string"
             }
@@ -7315,6 +7358,35 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "briefAr": {
+            "type": "string",
+            "maxLength": 600,
+            "nullable": true
+          },
+          "briefEn": {
+            "type": "string",
+            "maxLength": 600,
+            "nullable": true
+          },
+          "bodyAr": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "bodyEn": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 190,
+            "nullable": true
           }
         },
         "required": [
@@ -7389,6 +7461,35 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "briefAr": {
+            "type": "string",
+            "maxLength": 600,
+            "nullable": true
+          },
+          "briefEn": {
+            "type": "string",
+            "maxLength": 600,
+            "nullable": true
+          },
+          "bodyAr": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "bodyEn": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 190,
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -8658,6 +8759,118 @@
           }
         },
         "additionalProperties": false
+      },
+      "PublicMemberBodyRef": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "slug",
+          "nameAr",
+          "nameEn"
+        ]
+      },
+      "PublicBodyMemberDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bodyId": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "roleAr": {
+            "type": "string",
+            "description": "Job title."
+          },
+          "roleEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "photoAsset": {
+            "nullable": true,
+            "description": "Null: the web shows an initial avatar.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          },
+          "termFromYear": {
+            "type": "string",
+            "nullable": true
+          },
+          "briefAr": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600
+          },
+          "briefEn": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasProfile": {
+            "type": "boolean",
+            "description": "True when a brief or a body exists in either language."
+          },
+          "bodyAr": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sanitised HTML rendered from Markdown."
+          },
+          "bodyEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "governanceBody": {
+            "$ref": "#/components/schemas/PublicMemberBodyRef"
+          }
+        },
+        "required": [
+          "id",
+          "bodyId",
+          "nameAr",
+          "nameEn",
+          "roleAr",
+          "roleEn",
+          "photoAsset",
+          "termFromYear",
+          "briefAr",
+          "briefEn",
+          "phone",
+          "email",
+          "hasProfile",
+          "bodyAr",
+          "bodyEn",
+          "governanceBody"
+        ]
       },
       "PublicPostListItem": {
         "type": "object",

@@ -29,6 +29,28 @@ export class BodyMember {
   @Column({ name: 'role_en', type: 'varchar', length: 120, nullable: true })
   roleEn: string | null;
 
+  /** Doc 49 §3: one paragraph for the member's card. */
+  @Column({ name: 'brief_ar', type: 'varchar', length: 600, nullable: true })
+  briefAr: string | null;
+
+  @Column({ name: 'brief_en', type: 'varchar', length: 600, nullable: true })
+  briefEn: string | null;
+
+  /** Doc 49 §3: Markdown, rendered on the profile page. */
+  @Column({ name: 'body_ar', type: 'mediumtext', nullable: true })
+  bodyAr: string | null;
+
+  @Column({ name: 'body_en', type: 'mediumtext', nullable: true })
+  bodyEn: string | null;
+
+  /** Public: shown on the profile because the admin entered it on this record. */
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  phone: string | null;
+
+  /** Public, stored lowercase. */
+  @Column({ type: 'varchar', length: 190, nullable: true })
+  email: string | null;
+
   @Column({ name: 'photo_asset_id', type: 'bigint', unsigned: true, nullable: true })
   photoAssetId: string | null;
 
