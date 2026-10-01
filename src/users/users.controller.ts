@@ -4,12 +4,13 @@ import { UsersService } from './users.service.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import type { RequestContext } from '../common/request-context.js';
-import { toPublicUser } from './public-user.js';
+import { auditUser } from './audit-user.js';
 
 /**
- * No POST here — account creation is exclusively through /auth/invite
- * (FR-A-09: admins never type another user's password). RolesGuard is
- * registered globally (AppModule); `@Roles('admin')` here just supplies the
+ * Account creation, admin-set password and resend-invite live in
+ * `auth/admin-users.controller.ts` (same `admin/users` prefix): they need
+ * AuthService, and AuthModule already imports this module. RolesGuard is
+ * registered globally (AuthModule); `@Roles('admin')` here just supplies the
  * metadata it reads.
  */
 @Controller('admin/users')
@@ -24,9 +25,8 @@ export class UsersController {
   }
 
   @Get(':id')
-  async findOne(@Param('id') id: string) {
-    const user = await this.usersService.findById(id);
-    return toPublicUser(user);
+  findOne(@Param('id') id: string) {
+    return this.usersService.findOneForAdmin(id);
   }
 
   @Patch(':id')
@@ -37,8 +37,8 @@ export class UsersController {
       entityType: 'users',
       entityId: id,
       entityLabel: after.name,
-      before,
-      after,
+      before: auditUser(before),
+      after: auditUser(after),
     };
     return after;
   }
@@ -51,7 +51,7 @@ export class UsersController {
       entityType: 'users',
       entityId: id,
       entityLabel: snapshot.name,
-      before: snapshot,
+      before: auditUser(snapshot),
     };
     return { deleted: true };
   }

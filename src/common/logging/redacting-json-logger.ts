@@ -33,6 +33,9 @@ const SENSITIVE_KEYS = new Set([
   'authorization',
   'x-csrf-token',
   'password',
+  // Doc 49 §5.3: the change-password body's two fields.
+  'currentpassword',
+  'newpassword',
   'passwordencrypted',
   'passwordhash',
   'token',

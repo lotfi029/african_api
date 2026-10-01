@@ -1,9 +1,10 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { passwordSchema } from '../password-policy.js';
 
 export const resetPasswordSchema = z
   .object({
-    password: z.string().min(8),
+    password: passwordSchema,
   })
   .strict();
 

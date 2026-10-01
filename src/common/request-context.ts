@@ -17,6 +17,8 @@ export interface AuditContext {
 export interface AuthenticatedUser {
   id: string;
   role: UserRole;
+  /** Doc 49 §5.3: set by SessionGuard; PasswordChangeGuard blocks most routes while true. */
+  mustChangePassword?: boolean;
 }
 
 /**

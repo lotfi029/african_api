@@ -18,6 +18,8 @@ import { toPublicUser, type PublicUser } from '../users/public-user.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
 import { ErrorCode } from '../common/problem-details/error-codes.js';
 import type { RequestContext } from '../common/request-context.js';
+import { assertPasswordPolicy } from './password-policy.js';
+import { revokeOpenTokens, revokeUserSessions } from './credentials.util.js';
 
 const LOGIN_ATTEMPT_LIMIT = 5;
 const LOGIN_ATTEMPT_WINDOW_MS = 60_000;
@@ -174,22 +176,17 @@ export class AuthService {
   }
 
   async endOtherSessions(userId: string, currentSessionId: string): Promise<number> {
-    const result = await this.sessionRepo
-      .createQueryBuilder()
-      .update(Session)
-      .set({ revokedAt: () => 'CURRENT_TIMESTAMP(3)' })
-      .where('user_id = :userId', { userId })
-      .andWhere('id != :currentSessionId', { currentSessionId })
-      .andWhere('revoked_at IS NULL')
-      .execute();
-    return result.affected ?? 0;
+    return revokeUserSessions(this.sessionRepo.manager, userId, currentSessionId);
   }
 
   // -------------------------------------------------------------------
   // Password
   // -------------------------------------------------------------------
 
-  /** Changing a password ends every session but the current one (FR-A-08). */
+  /**
+   * Changing a password ends every session but the current one (FR-A-08).
+   * Doc 49: checked by the shared policy, and clears must_change_password.
+   */
   async changePassword(userId: string, currentPassword: string, newPassword: string, currentSessionId: string): Promise<void> {
     // passwordHash is `select: false` — opt back in, same as login().
     const user = await this.userRepo
@@ -203,8 +200,10 @@ export class AuthService {
     if (!ok) {
       throw new ProblemException(401, ErrorCode.UNAUTHENTICATED, 'Current password is incorrect');
     }
+    assertPasswordPolicy(newPassword, user, 'newPassword');
 
     user.passwordHash = await this.passwordService.hash(newPassword);
+    user.mustChangePassword = false;
     await this.userRepo.save(user);
     await this.endOtherSessions(userId, currentSessionId);
   }
@@ -215,7 +214,12 @@ export class AuthService {
 
   async invite(inviter: PublicUser, email: string, name: string, role: 'admin' | 'editor'): Promise<PublicUser> {
     const user = await this.usersService.createInvitedUser(email, name, role);
+    await this.issueInvite(user, inviter.name);
+    return toPublicUser(user);
+  }
 
+  /** The invite token and the `user_invite` email — shared by invite and resend-invite (doc 49 §5.3). */
+  private async issueInvite(user: User, inviterName: string): Promise<void> {
     const rawToken = randomBytes(32).toString('base64url');
     await this.authTokenRepo.save(
       this.authTokenRepo.create({
@@ -230,17 +234,103 @@ export class AuthService {
     await this.mailService.send({
       key: 'user_invite',
       to: user.email,
-      vars: { name: user.name, inviter: inviter.name, link },
+      vars: { name: user.name, inviter: inviterName, link },
       locale: 'ar',
       entity: { type: 'users', id: user.id },
     });
+  }
 
+  /**
+   * Doc 49 §5.3: `POST /admin/users` in `password` mode — a working,
+   * unlocked account with the password the admin typed, flagged to change
+   * it at first sign-in unless the admin unticked that. The optional
+   * `user_created` email only says the account exists and links to the
+   * sign-in page: the password is never emailed (decision 5).
+   */
+  async createWithPassword(input: {
+    name: string;
+    email: string;
+    role: 'admin' | 'editor';
+    password: string;
+    mustChangePassword?: boolean;
+    notify?: boolean;
+  }): Promise<PublicUser> {
+    assertPasswordPolicy(input.password, input);
+    if (await this.usersService.findByEmail(input.email)) {
+      throw new ProblemException(409, ErrorCode.EMAIL_TAKEN, 'A user with that email already exists', { field: 'email' });
+    }
+    const user = await this.userRepo.save(
+      this.userRepo.create({
+        name: input.name,
+        email: input.email,
+        role: input.role,
+        passwordHash: await this.passwordService.hash(input.password),
+        mustChangePassword: input.mustChangePassword ?? true,
+        isLocked: false,
+        failedLogins: 0,
+      }),
+    );
+    if (input.notify) {
+      await this.mailService.send({
+        key: 'user_created',
+        to: user.email,
+        vars: { name: user.name, loginUrl: `${this.env.PUBLIC_BASE_URL}/admin/login` },
+        locale: 'ar',
+        entity: { type: 'users', id: user.id },
+      });
+    }
+    return toPublicUser(user);
+  }
+
+  /**
+   * Doc 49 §5.3: an admin sets another user's password. Never your own —
+   * that is change-password, which asks for the current one. Every emailed
+   * invite or reset link still open for the user is killed, and (by
+   * default) every session is ended. A lock is left as it is: a pending
+   * invitee is never locked (createInvitedUser), so the only locks are
+   * deliberate ones (an admin, or ten failed sign-ins), and lifting those
+   * is PATCH /admin/users/:id's job.
+   */
+  async setPasswordByAdmin(
+    actorId: string,
+    targetId: string,
+    input: { password: string; mustChangePassword?: boolean; revokeSessions?: boolean },
+  ): Promise<{ user: PublicUser; revokedSessions: number }> {
+    if (actorId === targetId) {
+      throw new ProblemException(403, ErrorCode.FORBIDDEN, 'Use change-password to change your own password');
+    }
+    return this.userRepo.manager.transaction(async (manager) => {
+      const user = await manager.createQueryBuilder(User, 'u').setLock('pessimistic_write').where('u.id = :id', { id: targetId }).getOne();
+      if (!user) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'User not found');
+      assertPasswordPolicy(input.password, user);
+      user.passwordHash = await this.passwordService.hash(input.password);
+      user.mustChangePassword = input.mustChangePassword ?? true;
+      user.failedLogins = 0;
+      await manager.save(user);
+      await revokeOpenTokens(manager, user.id);
+      const revokedSessions = input.revokeSessions === false ? 0 : await revokeUserSessions(manager, user.id);
+      return { user: toPublicUser(user), revokedSessions };
+    });
+  }
+
+  /** Doc 49 §5.3: a fresh invite link for someone who never accepted; the old link stops working. */
+  async resendInvite(inviter: PublicUser, targetId: string): Promise<PublicUser> {
+    const user = await this.userRepo.createQueryBuilder('u').addSelect('u.passwordHash').where('u.id = :id', { id: targetId }).getOne();
+    if (!user) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'User not found');
+    if (user.passwordHash !== UNUSABLE_PASSWORD_HASH) {
+      throw new ProblemException(409, ErrorCode.ALREADY_ACTIVE, 'This user has already set a password');
+    }
+    await revokeOpenTokens(this.authTokenRepo.manager, user.id, 'invite');
+    await this.issueInvite(user, inviter.name);
     return toPublicUser(user);
   }
 
   async acceptInvite(rawToken: string, newPassword: string): Promise<PublicUser> {
-    const user = await this.consumeToken(rawToken, 'invite');
+    // Doc 49: the policy is checked inside the token transaction, so a weak
+    // password leaves the link usable for a second try.
+    const user = await this.consumeToken(rawToken, 'invite', (u) => assertPasswordPolicy(newPassword, u));
     user.passwordHash = await this.passwordService.hash(newPassword);
+    user.mustChangePassword = false;
     user.isLocked = false;
     await this.userRepo.save(user);
     return toPublicUser(user);
@@ -276,8 +366,9 @@ export class AuthService {
   }
 
   async resetPassword(rawToken: string, newPassword: string): Promise<PublicUser> {
-    const user = await this.consumeToken(rawToken, 'reset');
+    const user = await this.consumeToken(rawToken, 'reset', (u) => assertPasswordPolicy(newPassword, u));
     user.passwordHash = await this.passwordService.hash(newPassword);
+    user.mustChangePassword = false;
     // M1: acceptInvite already clears isLocked (:244); this path didn't,
     // and never cleared failedLogins either. A user who mistypes their way
     // to a lock, then completes an emailed reset, proved mailbox control —
@@ -288,13 +379,7 @@ export class AuthService {
     user.isLocked = false;
     user.failedLogins = 0;
     await this.userRepo.save(user);
-    await this.sessionRepo
-      .createQueryBuilder()
-      .update(Session)
-      .set({ revokedAt: () => 'CURRENT_TIMESTAMP(3)' })
-      .where('user_id = :userId', { userId: user.id })
-      .andWhere('revoked_at IS NULL')
-      .execute();
+    await revokeUserSessions(this.sessionRepo.manager, user.id);
     return toPublicUser(user);
   }
 
@@ -302,8 +387,12 @@ export class AuthService {
   // Internals
   // -------------------------------------------------------------------
 
-  /** Single-use: the password write and `used_at` land in the same transaction. */
-  private async consumeToken(rawToken: string, purpose: AuthTokenPurpose): Promise<User> {
+  /**
+   * Single-use: the password write and `used_at` land in the same transaction.
+   * `check` runs before the token is spent — throwing there (a weak
+   * password) rolls back and leaves the link usable.
+   */
+  private async consumeToken(rawToken: string, purpose: AuthTokenPurpose, check?: (user: User) => void): Promise<User> {
     const tokenHash = hashToken(rawToken);
     return this.authTokenRepo.manager.transaction(async (manager) => {
       const authToken = await manager
@@ -324,6 +413,7 @@ export class AuthService {
         throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, 'This link is invalid or has expired');
       }
 
+      check?.(user);
       authToken.usedAt = new Date();
       await manager.save(authToken);
 
@@ -339,13 +429,7 @@ export class AuthService {
     await this.userRepo.save(user);
 
     if (user.isLocked) {
-      await this.sessionRepo
-        .createQueryBuilder()
-        .update(Session)
-        .set({ revokedAt: () => 'CURRENT_TIMESTAMP(3)' })
-        .where('user_id = :userId', { userId: user.id })
-        .andWhere('revoked_at IS NULL')
-        .execute();
+      await revokeUserSessions(this.sessionRepo.manager, user.id);
     }
   }
 
