@@ -19,6 +19,7 @@ import { readFile, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import mysql from 'mysql2/promise';
+import { dbFromEnv } from './lib/database-url.mjs';
 import { createApiClient } from './lib/api-client.mjs';
 
 const PORT = process.env.PORT ?? '3900';
@@ -133,11 +134,7 @@ async function findMediaById(id) {
  */
 async function withDb(fn) {
   const conn = await mysql.createConnection({
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT ?? 3306),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
+    ...dbFromEnv(),
     // Same collation as src/database/database.module.ts, the single source of
     // truth; 0900_ai_ci (used here until doc 43) does not exist on MariaDB 10.11.
     charset: 'utf8mb4_unicode_ci',
@@ -1082,7 +1079,7 @@ test('B0-1: the process refuses to boot without NODE_ENV, and refuses NODE_ENV=p
   // matter — a minimal but complete set, independent of whatever .env this
   // machine actually has.
   const REQUIRED = {
-    DB_HOST: 'x', DB_USER: 'x', DB_PASSWORD: 'x', DB_NAME: 'x',
+    DATABASE_URL: 'mysql://x:x@x/x',
     APP_ENCRYPTION_KEY: Buffer.alloc(32).toString('base64'),
     BOOTSTRAP_ADMIN_EMAIL: 'a@b.com', BOOTSTRAP_ADMIN_PASSWORD: 'longenoughpw',
     IP_HASH_SALT: 'x', CORS_ORIGINS: 'http://x', PUBLIC_BASE_URL: 'http://x',
@@ -2357,7 +2354,7 @@ test('doc 48: only an anonymous PDF read counts as a download; a signed-in (admi
   }
 });
 
-test('doc 45 §B4: migrate refuses a remote DB_HOST before connecting (no real credentials used)', async () => {
+test('doc 45 §B4: migrate refuses a remote database host before connecting (no real credentials used)', async () => {
   const { spawnSync } = await import('node:child_process');
   // Every connection value is overridden, and .env is not read at all, so a
   // regression here could never reach a real database with real credentials.
@@ -2366,16 +2363,12 @@ test('doc 45 §B4: migrate refuses a remote DB_HOST before connecting (no real c
     SystemRoot: process.env.SystemRoot,
     DOTENV_CONFIG_PATH: 'does-not-exist.env',
     NODE_ENV: 'development',
-    DB_HOST: 'srv2081.hstgr.io',
-    DB_PORT: '1',
-    DB_USER: 'guardcheck',
-    DB_PASSWORD: 'x',
-    DB_NAME: 'x',
+    DATABASE_URL: 'mysql://guardcheck:x@srv2081.hstgr.io:1/x',
   };
   const run = spawnSync(process.execPath, ['scripts/migrate.mjs', '--status'], { env, encoding: 'utf8', timeout: 15_000 });
   const output = `${run.stdout}\n${run.stderr}`;
   assert(run.status === 1, `migrate must exit 1 for a remote host, got ${run.status}: ${output}`);
-  assert(output.includes('Refusing to migrate a non-local DB_HOST'), `the refusal must be explicit, got: ${output}`);
+  assert(output.includes('Refusing to migrate a non-local database host'), `the refusal must be explicit, got: ${output}`);
   assert(!/ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|Access denied/.test(output), `migrate must exit before any connection attempt, got: ${output}`);
 });
 
@@ -3286,13 +3279,14 @@ test('doc 49 §5.3: no password, hash or token reaches audit_log from the accoun
 
 // Doc 43 T1: withDb() writes and deletes rows directly (auth_tokens,
 // redirects, …), so the database behind it must be a local one. The API is
-// always localhost, but DB_HOST comes from .env — which on 29 Sep 2026 pointed
+// always localhost, but DATABASE_URL comes from .env — which on 29 Sep 2026 pointed
 // at production on a dev machine. Same set as db-reset.mjs.
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
 async function main() {
-  if (!LOCAL_HOSTS.has(process.env.DB_HOST ?? '')) {
-    throw new Error(`Refusing to run against a non-local DB_HOST (${process.env.DB_HOST}). The smoke suite writes to the database directly.`);
+  const dbHost = dbFromEnv().host;
+  if (!LOCAL_HOSTS.has(dbHost)) {
+    throw new Error(`Refusing to run against a non-local database host (${dbHost}). The smoke suite writes to the database directly.`);
   }
   if (!EMAIL || !PASSWORD) {
     throw new Error('BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD must be set (see .env)');

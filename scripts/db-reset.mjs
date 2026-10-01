@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// scripts/db-reset.mjs — drop and recreate DB_NAME, then re-apply every
+// scripts/db-reset.mjs — drop and recreate DATABASE_URL's database, then re-apply every
 // migration from disk (18-completion-plan.md C7.4). Gets anyone back to a
 // known, seeded state in one command:
 //   npm run db:reset
@@ -14,40 +14,31 @@
 // content and want that reflected before resetting.
 //
 // Refuses to run against anything but a local database, as a guardrail
-// against fat-fingering this at a staging/production DB_HOST.
+// against fat-fingering this at a staging/production database host.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
+import { dbFromEnv } from './lib/database-url.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-function env(name, fallback) {
-  const value = process.env[name] ?? fallback;
-  if (value === undefined) {
-    console.error(`Missing required env var: ${name}`);
-    process.exit(1);
-  }
-  return value;
-}
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
 async function main() {
-  const host = env('DB_HOST');
+  const { host, port, user, password, database: dbName } = dbFromEnv();
   if (!LOCAL_HOSTS.has(host)) {
-    console.error(`Refusing to reset a non-local DB_HOST (${host}). db:reset is a dev-only convenience.`);
+    console.error(`Refusing to reset a non-local database host (${host}). db:reset is a dev-only convenience.`);
     process.exit(1);
   }
-  const dbName = env('DB_NAME');
 
   const connection = await mysql.createConnection({
     host,
-    port: Number(env('DB_PORT', '3306')),
-    user: env('DB_USER'),
-    password: env('DB_PASSWORD'),
+    port,
+    user,
+    password,
     multipleStatements: true,
   });
 

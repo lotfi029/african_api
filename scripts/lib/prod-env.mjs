@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import mysql from 'mysql2/promise';
+import { dbFromEnv, describeDb } from './database-url.mjs';
 
 export const REPO_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -29,19 +30,9 @@ export function loadProdEnv() {
   return file;
 }
 
-// `allowEmpty` is for DB_PASSWORD only (same rule as import-production-db.mjs).
-export function env(name, { fallback, allowEmpty = false } = {}) {
-  const value = process.env[name] ?? fallback;
-  if (value === undefined || (value === '' && !allowEmpty)) {
-    console.error(`Missing required env var: ${name}`);
-    process.exit(1);
-  }
-  return value;
-}
-
 /** What a script prints before it does anything: host and database, never a user or password. */
 export function describeDbTarget() {
-  return `${process.env.DB_NAME} @ ${process.env.DB_HOST}:${process.env.DB_PORT ?? 3306}`;
+  return describeDb(dbFromEnv());
 }
 
 /**
@@ -53,11 +44,7 @@ export function describeDbTarget() {
  */
 export async function connect() {
   const connection = await mysql.createConnection({
-    host: env('DB_HOST'),
-    port: Number(env('DB_PORT', { fallback: '3306' })),
-    user: env('DB_USER'),
-    password: env('DB_PASSWORD', { allowEmpty: true }),
-    database: env('DB_NAME'),
+    ...dbFromEnv(),
     charset: 'utf8mb4_unicode_ci',
   });
   const [[{ version }]] = await connection.query('SELECT VERSION() AS version');
@@ -67,11 +54,12 @@ export async function connect() {
 /** The three connection failures that are never a bug in the script (import-production-db.mjs). */
 export function explainFatal(err) {
   if (err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT' || err.code === 'ENOTFOUND') {
-    console.error(`\nCannot reach ${process.env.DB_HOST}:${process.env.DB_PORT ?? 3306} (${err.code}).`);
-    console.error('Check DB_HOST, and that remote MySQL access is enabled for your IP');
+    const { host, port } = dbFromEnv();
+    console.error(`\nCannot reach ${host}:${port} (${err.code}).`);
+    console.error("Check DATABASE_URL's host, and that remote MySQL access is enabled for your IP");
     console.error('in hPanel > Databases > Remote MySQL.');
   } else if (err.code === 'ER_ACCESS_DENIED_ERROR') {
-    console.error('\nAccess denied — check DB_USER and DB_PASSWORD.');
+    console.error('\nAccess denied — check the user and password in DATABASE_URL.');
   } else {
     console.error(`\n${err.sqlMessage ?? err.stack ?? err.message}`);
   }

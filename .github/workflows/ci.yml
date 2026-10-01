@@ -50,11 +50,7 @@ jobs:
       # is what actually exercises them.
       NODE_ENV: development
       PORT: 3900
-      DB_HOST: 127.0.0.1
-      DB_PORT: 3306
-      DB_USER: root
-      DB_PASSWORD: ''
-      DB_NAME: homeafrican
+      DATABASE_URL: mysql://root@127.0.0.1:3306/homeafrican
       SESSION_COOKIE_NAME: ha_sid
       SESSION_IDLE_HOURS: '8'
       SESSION_ABSOLUTE_DAYS: '30'
