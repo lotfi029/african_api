@@ -2519,6 +2519,250 @@ test('doc 45 §E4/§E5: the map point is validated, and /home serves it with the
 });
 
 // ---------------------------------------------------------------------------
+// Doc 49 — news posts (PR A)
+
+/**
+ * Doc 49: a statement copied out of a committed migration file, so a smoke
+ * case re-runs exactly the SQL production gets rather than a duplicate of
+ * it. `start` matches the statement's opening; it ends at the first `;`
+ * after that. Throws when the statement is not found, so a renamed
+ * migration fails loudly instead of testing nothing.
+ */
+async function migrationStatement(file, start) {
+  const sql = await readFile(path.join(process.cwd(), 'migrations', file), 'utf8');
+  const at = sql.search(start);
+  if (at < 0) throw new Error(`migrations/${file}: no statement matching ${start}`);
+  const end = sql.indexOf(';', at);
+  if (end < 0) throw new Error(`migrations/${file}: statement matching ${start} has no terminating ;`);
+  return sql.slice(at, end + 1);
+}
+
+async function createNewsPost(overrides = {}) {
+  const res = await api('POST', '/admin/news', { body: { titleAr: `خبر ${Date.now()} ${Math.random()}`, publishedOn: '2026-01-01', ...overrides } });
+  assert(res.status === 201, `news create failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body;
+}
+
+async function publishedNewsPost(coverId, overrides = {}) {
+  const post = await createNewsPost({ coverAssetId: coverId, ...overrides });
+  const pub = await api('PATCH', `/admin/news/${post.id}/publish`, { body: { isPublished: true } });
+  assert(pub.status === 200, `news publish failed: ${pub.status} ${JSON.stringify(pub.body)}`);
+  return post;
+}
+
+test('doc 49 §2: news detail links prev/next in feed order (same-day ties on id), published only, and a preview draft gets live neighbours', async () => {
+  const cover = await uploadAltImage();
+  const created = [];
+  try {
+    // Far-future / far-past dates put these posts at the two ends of the
+    // feed whatever else the dev database holds.
+    const newest = await publishedNewsPost(cover.id, { titleAr: 'الأحدث', titleEn: 'Newest', publishedOn: '2099-12-31' });
+    created.push(newest);
+    const sameDayA = await publishedNewsPost(cover.id, { titleAr: 'يوم واحد أ', publishedOn: '2099-06-01' });
+    created.push(sameDayA);
+    const sameDayB = await publishedNewsPost(cover.id, { titleAr: 'يوم واحد ب', publishedOn: '2099-06-01' });
+    created.push(sameDayB);
+    const draft = await createNewsPost({ titleAr: 'مسودة', publishedOn: '2099-06-01', coverAssetId: cover.id });
+    created.push(draft);
+    const oldest = await publishedNewsPost(cover.id, { titleAr: 'الأقدم', publishedOn: '1901-01-01' });
+    created.push(oldest);
+
+    // Feed: newest, B, A (same day, higher id first), …, oldest. The draft is not in it.
+    const list = await fetch(`${BASE}/news?limit=3`).then((r) => r.json());
+    assert(
+      list.data.map((p) => p.id).join() === [newest.id, sameDayB.id, sameDayA.id].join(),
+      `list must be published_on DESC, id DESC, got ${list.data.map((p) => p.id)}`,
+    );
+
+    const detail = async (slug, query = '') => {
+      const res = await fetch(`${BASE}/news/${slug}${query}`);
+      assert(res.status === 200, `GET /news/${slug} failed: ${res.status}`);
+      return res.json();
+    };
+    const n = await detail(newest.slug, '?lang=en');
+    assert(n.next === null, `the newest post has no next, got ${JSON.stringify(n.next)}`);
+    assert(n.prev?.slug === sameDayB.slug && n.prev.title === 'يوم واحد ب', `newest.prev must be B (title collapsed, en falls back to ar), got ${JSON.stringify(n.prev)}`);
+    const b = await detail(sameDayB.slug);
+    assert(b.prev?.slug === sameDayA.slug && b.next?.slug === newest.slug, `B must sit between A and newest, got ${JSON.stringify([b.prev, b.next])}`);
+    const a = await detail(sameDayA.slug);
+    assert(a.next?.slug === sameDayB.slug, `A.next must be B, got ${JSON.stringify(a.next)}`);
+    const o = await detail(oldest.slug);
+    assert(o.prev === null, `the oldest post has no prev, got ${JSON.stringify(o.prev)}`);
+
+    // The draft (same day, highest id) previews between B and newest, but
+    // no published post links to it.
+    assert((await fetch(`${BASE}/news/${draft.slug}`)).status === 404, 'a draft without a token must 404');
+    const token = (await api('GET', `/admin/preview-token?collection=posts&id=${draft.id}`)).body.token;
+    const d = await detail(draft.slug, `?preview=${token}`);
+    assert(d.prev?.slug === sameDayB.slug && d.next?.slug === newest.slug, `a preview draft must get published neighbours, got ${JSON.stringify([d.prev, d.next])}`);
+    assert(n.prev.slug !== draft.slug && b.next.slug !== draft.slug, 'no published post may link to a draft');
+
+    const capped = await fetch(`${BASE}/news?limit=100`).then((r) => r.json());
+    assert(capped.limit === 24, `limit must be capped at 24, got ${capped.limit}`);
+  } finally {
+    for (const p of created) await api('DELETE', `/admin/news/${p.id}`);
+  }
+});
+
+test('doc 49 §1.3: a news post needs a cover to go live (on create too); a coverless legacy post can still be unpublished, and the coverage report lists it', async () => {
+  const cover = await uploadAltImage();
+  const created = [];
+  try {
+    const direct = await api('POST', '/admin/news', { body: { titleAr: `بلا غلاف ${Date.now()}`, publishedOn: '2026-01-01', isPublished: true } });
+    if (direct.status === 201) created.push(direct.body);
+    assert(direct.status === 409 && direct.body.code === 'PUBLISH_BLOCKED' && direct.body.field === 'coverAssetId', `creating a published post without a cover must 409 PUBLISH_BLOCKED on coverAssetId, got ${direct.status} ${JSON.stringify(direct.body)}`);
+
+    const draft = await createNewsPost();
+    created.push(draft);
+    const pub = await api('PATCH', `/admin/news/${draft.id}/publish`, { body: { isPublished: true } });
+    assert(pub.status === 409 && pub.body.code === 'PUBLISH_BLOCKED' && pub.body.field === 'coverAssetId', `publishing without a cover must 409, got ${pub.status}`);
+
+    // A post published before the rule, whose cover is gone.
+    const legacy = await publishedNewsPost(cover.id);
+    created.push(legacy);
+    await withDb((conn) => conn.query('UPDATE posts SET cover_asset_id = NULL WHERE id = ?', [legacy.id]));
+    const report = (await api('GET', '/admin/media/integrity')).body;
+    assert(report.coverage?.newsWithoutCover?.includes(legacy.id), `the coverage report must list the coverless published post, got ${JSON.stringify(report.coverage)}`);
+    assert(!report.coverage.newsWithoutCover.includes(draft.id), 'a draft is not a coverage gap');
+    assert(Array.isArray(report.coverage.libraryWithoutCover?.audio) && Array.isArray(report.coverage.membersWithoutPhoto), 'coverage must carry the library-by-type and members lists');
+
+    const edit = await api('PATCH', `/admin/news/${legacy.id}`, { body: { titleAr: 'تعديل' } });
+    assert(edit.status === 409, `editing a published coverless post must still 409, got ${edit.status}`);
+    const takeDown = await api('PATCH', `/admin/news/${legacy.id}`, { body: { isPublished: false } });
+    assert(takeDown.status === 200 && takeDown.body.isPublished === false, `an unpublish-only PATCH must never be blocked, got ${takeDown.status} ${JSON.stringify(takeDown.body)}`);
+    const after = (await api('GET', '/admin/media/integrity')).body;
+    assert(!after.coverage.newsWithoutCover.includes(legacy.id), 'coverage is live — the unpublished post must drop out on the next request');
+  } finally {
+    for (const p of created) await api('DELETE', `/admin/news/${p.id}`);
+  }
+});
+
+test('doc 49: a sort-only PATCH on a published row is never blocked by a content rule (library item with a vanished cover)', async () => {
+  const cover = await uploadAltImage();
+  const created = await api('POST', '/admin/library', { body: { type: 'image', titleAr: `صورة ${Date.now()}`, languageCode: 'ar', coverAssetId: cover.id } });
+  assert(created.status === 201, `create failed: ${created.status}`);
+  try {
+    await api('PATCH', `/admin/library/${created.body.id}/publish`, { body: { isPublished: true } });
+    await withDb((conn) => conn.query('UPDATE library_items SET cover_asset_id = NULL WHERE id = ?', [created.body.id]));
+    const report = (await api('GET', '/admin/media/integrity')).body;
+    assert(report.coverage.libraryWithoutCover.image.includes(created.body.id), 'the coverage report must list the image item by type');
+    const sorted = await api('PATCH', `/admin/library/${created.body.id}`, { body: { sortOrder: 7 } });
+    assert(sorted.status === 200 && sorted.body.sortOrder === 7, `a sort-only PATCH must pass, got ${sorted.status} ${JSON.stringify(sorted.body)}`);
+    const reorder = await api('POST', '/admin/library/reorder', { body: [{ id: created.body.id, sortOrder: 8 }] });
+    assert(reorder.status === 201 || reorder.status === 200, `reorder must pass, got ${reorder.status}`);
+    const retitle = await api('PATCH', `/admin/library/${created.body.id}`, { body: { titleAr: 'عنوان' } });
+    assert(retitle.status === 409, `a content edit must still run the publish rule, got ${retitle.status}`);
+  } finally {
+    await api('DELETE', `/admin/library/${created.body.id}`);
+  }
+});
+
+test('doc 49 §2: an empty excerpt falls back to the body as plain text (response only); a set excerpt is untouched', async () => {
+  const cover = await uploadAltImage();
+  const body = `## عنوان\n\nهذه **فقرة** طويلة [برابط](https://example.org) ${'كلمة '.repeat(60)}`;
+  const fallback = await publishedNewsPost(cover.id, { publishedOn: '2099-11-30', bodyAr: body, excerptAr: null });
+  const kept = await publishedNewsPost(cover.id, { publishedOn: '2099-11-29', bodyAr: body, excerptAr: 'مقتطف يدوي' });
+  try {
+    const list = await fetch(`${BASE}/news?limit=24`).then((r) => r.json());
+    const item = list.data.find((p) => p.id === fallback.id);
+    assert(item, 'the post must be on the first page');
+    assert(item.excerpt.length <= 181 && item.excerpt.endsWith('…'), `the fallback must be cut near 180 characters with an ellipsis, got ${item.excerpt.length}: ${item.excerpt}`);
+    assert(item.excerpt.startsWith('عنوان هذه فقرة طويلة برابط'), `the fallback must be plain text (no Markdown), got ${item.excerpt}`);
+    assert(!/[*#[\]<>]/.test(item.excerpt), `no Markdown or HTML may survive, got ${item.excerpt}`);
+    assert(typeof item.body === 'string', 'the list keeps body for one release (deprecated)');
+    assert(list.data.find((p) => p.id === kept.id).excerpt === 'مقتطف يدوي', 'a set excerpt must be served as is');
+    const detail = await fetch(`${BASE}/news/${fallback.slug}`).then((r) => r.json());
+    assert(detail.excerpt === item.excerpt && detail.body.includes('<strong>فقرة</strong>'), 'the detail gets the same fallback and a rendered body');
+    const stored = await withDb(async (conn) => (await conn.query('SELECT excerpt_ar AS e FROM posts WHERE id = ?', [fallback.id]))[0][0].e);
+    assert(stored === null, 'nothing is stored');
+    const home = await fetch(`${BASE}/home`).then((r) => r.json());
+    const onHome = home.news.find((p) => p.id === fallback.id);
+    assert(!onHome || onHome.excerpt === item.excerpt, 'home news cards get the same fallback');
+  } finally {
+    await api('DELETE', `/admin/news/${fallback.id}`);
+    await api('DELETE', `/admin/news/${kept.id}`);
+  }
+});
+
+test('doc 49 §2: GET /news/slugs lists published slugs only; "slugs" is a reserved post slug', async () => {
+  const cover = await uploadAltImage();
+  const live = await publishedNewsPost(cover.id, { publishedOn: '2099-10-10' });
+  const draft = await createNewsPost({ titleEn: 'Slugs' });
+  try {
+    assert(draft.slug !== 'slugs', `a title that slugifies to a reserved slug must get another one, got ${draft.slug}`);
+    const rename = await api('PATCH', `/admin/news/${draft.id}`, { body: { slug: 'slugs' } });
+    assert(rename.status === 400 && rename.body.code === 'VALIDATION_FAILED', `renaming to "slugs" must 400, got ${rename.status}`);
+    const res = await fetch(`${BASE}/news/slugs`);
+    assert(res.status === 200, `GET /news/slugs failed: ${res.status}`);
+    const slugs = await res.json();
+    assert(Array.isArray(slugs), 'GET /news/slugs must return an array, not be read as a post slug');
+    const entry = slugs.find((s) => s.slug === live.slug);
+    assert(entry && entry.publishedOn === '2099-10-10' && Object.keys(entry).sort().join() === 'publishedOn,slug', `a published post must be listed as {slug, publishedOn}, got ${JSON.stringify(entry)}`);
+    assert(!slugs.some((s) => s.slug === draft.slug), 'a draft must not be listed');
+  } finally {
+    await api('DELETE', `/admin/news/${live.id}`);
+    await api('DELETE', `/admin/news/${draft.id}`);
+  }
+});
+
+test('doc 49 §1.2: an image library item serves its own image as coverAsset', async () => {
+  const img = await uploadAltImage();
+  const created = await api('POST', '/admin/library', { body: { type: 'image', titleAr: `صورة ${Date.now()}`, languageCode: 'ar', coverAssetId: img.id } });
+  assert(created.status === 201, `create failed: ${created.status}`);
+  try {
+    await api('PATCH', `/admin/library/${created.body.id}/publish`, { body: { isPublished: true } });
+    const detail = await fetch(`${BASE}/library/items/${created.body.slug}`).then((r) => r.json());
+    assert(detail.coverAsset?.publicId === img.publicId && detail.coverAsset.previewReady === true, `the image item's coverAsset must be its own image, got ${JSON.stringify(detail.coverAsset)}`);
+  } finally {
+    await api('DELETE', `/admin/library/${created.body.id}`);
+  }
+});
+
+test('doc 48/49 §6: the primary licence seeded by migration 010 can be given its document, published and served, and stays primary', async () => {
+  const seed = await migrationStatement('010_licensing_contact_donate.sql', /INSERT INTO licences\b/);
+  await withLicenceSnapshot(async () => {
+    // One connection for the whole case: the TEMPORARY copy of the table
+    // lives only as long as it does.
+    await withDb(async (conn) => {
+      await conn.query('CREATE TEMPORARY TABLE smoke_licences AS SELECT * FROM licences');
+      try {
+        await conn.query('DELETE FROM licences');
+        await conn.query("UPDATE site_settings SET licence_no = 'SEED-010', authority_ar = 'جهة الترخيص', authority_en = NULL WHERE id = 1");
+        await conn.query(seed);
+        const [[row]] = await conn.query('SELECT id, number, issuer_ar AS issuerAr, is_primary AS isPrimary, is_published AS isPublished, asset_id AS assetId FROM licences');
+        assert(row && row.number === 'SEED-010' && row.issuerAr === 'جهة الترخيص' && Number(row.isPrimary) === 1 && Number(row.isPublished) === 0 && row.assetId === null, `the 010 seed must copy the settings into one unpublished primary licence, got ${JSON.stringify(row)}`);
+        const id = String(row.id);
+        await api('DELETE', '/admin/cache');
+
+        assert((await fetch(`${BASE}/licences/primary`)).status === 404, 'the unpublished seeded primary must not be served');
+        const noDoc = await api('PATCH', `/admin/licences/${id}/publish`, { body: { isPublished: true } });
+        assert(noDoc.status === 409 && noDoc.body.code === 'PUBLISH_BLOCKED' && noDoc.body.field === 'assetId', `the seeded licence has no document, so publishing must 409, got ${noDoc.status} ${JSON.stringify(noDoc.body)}`);
+
+        const pdf = await uploadPdf();
+        const attach = await api('PATCH', `/admin/licences/${id}`, { body: { assetId: pdf.id } });
+        assert(attach.status === 200, `attaching a document to the seeded licence failed: ${attach.status} ${JSON.stringify(attach.body)}`);
+        const pub = await api('PATCH', `/admin/licences/${id}/publish`, { body: { isPublished: true } });
+        assert(pub.status === 200, `publishing the seeded licence failed: ${pub.status} ${JSON.stringify(pub.body)}`);
+        const primary = await fetch(`${BASE}/licences/primary`).then((r) => r.json());
+        assert(primary.id === id && primary.number === 'SEED-010', `GET /licences/primary must serve the seeded licence, got ${JSON.stringify(primary)}`);
+        const home = (await fetch(`${BASE}/home`).then((r) => r.json())).settings;
+        assert(home.licenceNo === 'SEED-010', `the write-through must still match, got ${home.licenceNo}`);
+
+        const unmark = await api('PATCH', `/admin/licences/${id}`, { body: { isPrimary: false } });
+        assert(unmark.status === 409 && unmark.body.code === 'PRIMARY_REQUIRED', `the seeded primary can't be un-marked, got ${unmark.status}`);
+
+        await conn.query('DELETE FROM licences');
+        await api('DELETE', `/admin/media/${pdf.id}`);
+      } finally {
+        await conn.query('DELETE FROM licences');
+        await conn.query('INSERT INTO licences SELECT * FROM smoke_licences');
+        await conn.query('DROP TEMPORARY TABLE smoke_licences');
+      }
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
 
 // Doc 43 T1: withDb() writes and deletes rows directly (auth_tokens,
 // redirects, …), so the database behind it must be a local one. The API is

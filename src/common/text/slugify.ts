@@ -38,12 +38,15 @@ export async function generateUniqueSlug<E extends { id: string; slug: string }>
   titleEn: string | null | undefined,
   titleAr: string | null | undefined,
   fallback: string,
+  reserved: ReadonlySet<string> = new Set(),
 ): Promise<string> {
   const base = slugBase(titleEn, titleAr) || fallback;
   let candidate = base;
   let i = 2;
+  // Doc 49: a reserved slug (one a sibling static route would shadow, e.g.
+  // `GET /news/slugs`) is treated exactly like a taken one.
   // eslint-disable-next-line no-await-in-loop -- sequential by design: each check depends on the last candidate
-  while (await repo.exists({ where: { slug: candidate } as object })) {
+  while (reserved.has(candidate) || (await repo.exists({ where: { slug: candidate } as object }))) {
     candidate = `${base}-${i++}`;
   }
   return candidate;

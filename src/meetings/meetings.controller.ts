@@ -1,5 +1,5 @@
 import { Body, Controller, Param, Patch, Post, Req } from '@nestjs/common';
-import { CrudController } from '../common/crud/crud.factory.js';
+import { CrudController, isHousekeepingPatch } from '../common/crud/crud.factory.js';
 import { Meeting } from '../database/entities/meeting.entity.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
 import { ErrorCode } from '../common/problem-details/error-codes.js';
@@ -35,7 +35,8 @@ export class MeetingsController extends BaseMeetingsController {
   @Patch(':id')
   override async update(@Param('id') id: string, @Body() dto: UpdateMeetingDto, @Req() req: RequestContext): Promise<Meeting> {
     const current = await this.findOrNotFound(id);
-    this.checkQuorum(dto.attendeesCount ?? current.attendeesCount, dto.totalMembers ?? current.totalMembers);
+    // Doc 49: a sort/unpublish-only PATCH is never blocked by a content rule.
+    if (!isHousekeepingPatch(dto as Record<string, unknown>)) this.checkQuorum(dto.attendeesCount ?? current.attendeesCount, dto.totalMembers ?? current.totalMembers);
     return super.update(id, dto, req);
   }
 

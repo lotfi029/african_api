@@ -127,7 +127,7 @@ export class HomeService {
       this.settingsRepo.findOne({ where: { id: '1' } }),
       this.statsRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
       this.aboutRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
-      this.postsRepo.find({ where: { isPublished: true }, order: { publishedOn: 'DESC' }, take: NEWS_LATEST, relations: { coverAsset: true } }),
+      this.postsRepo.find({ where: { isPublished: true }, order: { publishedOn: 'DESC', id: 'DESC' }, take: NEWS_LATEST, relations: { coverAsset: true } }),
       this.productsRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' }, relations: { imageAsset: true } }),
       this.partnersRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' }, relations: { logoAsset: true } }),
       this.channelsRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
@@ -227,7 +227,7 @@ export class HomeService {
       // imageAsset/logoAsset) — routed through the shared projections so
       // storageKey/checksumSha256/uploadedBy/originalName never reach this
       // anonymous, cached route.
-      news: latestNews.map(toPublicPost),
+      news: latestNews.map((p) => toPublicPost(p, (md, max) => this.markdown.toPlainText(md, max))),
       // docs/41 §3.8: the home teaser rides on this payload so it costs the
       // SSR server no extra round trip. Purged by every beneficiary write
       // (the `home` tag).

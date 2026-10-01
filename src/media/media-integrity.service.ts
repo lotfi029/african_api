@@ -7,6 +7,7 @@ import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
 import { CacheService } from '../cache/cache.service.js';
 import { MEDIA_INTEGRITY_TAG, MediaService, type AssetUsage } from './media.service.js';
+import type { LibraryItemType } from '../database/entities/library-item.entity.js';
 
 export interface MissingOriginal {
   id: string;
@@ -21,11 +22,24 @@ export interface MissingVariant {
   label: string;
 }
 
-export interface IntegrityReport {
+/** Doc 49 §1: published rows that render without an image (ids as strings). */
+export interface CoverageReport {
+  libraryWithoutCover: Record<LibraryItemType, string[]>;
+  newsWithoutCover: string[];
+  membersWithoutPhoto: string[];
+}
+
+interface FileReport {
   missingOriginals: MissingOriginal[];
   missingVariants: MissingVariant[];
   checkedAt: string;
 }
+
+export interface IntegrityReport extends FileReport {
+  coverage: CoverageReport;
+}
+
+const LIBRARY_TYPES: LibraryItemType[] = ['audio', 'video', 'podcast', 'image'];
 
 const CACHE_KEY = 'media-integrity:report';
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -40,6 +54,12 @@ const STAT_CONCURRENCY = 8;
  * Read-only. Stats run eight at a time so a large library doesn't open
  * thousands of file handles at once; the report is cached for ten minutes
  * and purged by every media write (MEDIA_INTEGRITY_TAG).
+ *
+ * Doc 49 §1: `coverage` lists published rows with no image — how the gaps
+ * are found after a deploy. It is never cached (a few indexed id-only
+ * queries on an admin route), so an edit to news, members or library items
+ * shows up on the next request without this service listening for those
+ * collections' cache tags.
  */
 @Injectable()
 export class MediaIntegrityService {
@@ -51,7 +71,26 @@ export class MediaIntegrityService {
   ) {}
 
   async report(): Promise<IntegrityReport> {
-    const cached = this.cache.get<IntegrityReport>(CACHE_KEY);
+    const [files, coverage] = await Promise.all([this.fileReport(), this.coverage()]);
+    return { ...files, coverage };
+  }
+
+  async coverage(): Promise<CoverageReport> {
+    const ids = async (sql: string): Promise<string[]> => (await this.dataSource.query<{ id: string }[]>(sql)).map((r) => String(r.id));
+    const library = await this.dataSource.query<{ id: string; type: LibraryItemType }[]>(
+      'SELECT id, type FROM library_items WHERE is_published = 1 AND cover_asset_id IS NULL ORDER BY id',
+    );
+    const libraryWithoutCover = Object.fromEntries(LIBRARY_TYPES.map((t) => [t, [] as string[]])) as Record<LibraryItemType, string[]>;
+    for (const row of library) libraryWithoutCover[row.type]?.push(String(row.id));
+    return {
+      libraryWithoutCover,
+      newsWithoutCover: await ids('SELECT id FROM posts WHERE is_published = 1 AND cover_asset_id IS NULL ORDER BY id'),
+      membersWithoutPhoto: await ids('SELECT id FROM body_members WHERE is_published = 1 AND photo_asset_id IS NULL ORDER BY id'),
+    };
+  }
+
+  private async fileReport(): Promise<FileReport> {
+    const cached = this.cache.get<FileReport>(CACHE_KEY);
     if (cached) return cached;
 
     const assets = await this.dataSource.query<{ id: string; publicId: string; kind: string; originalName: string; storageKey: string }[]>(
@@ -75,7 +114,7 @@ export class MediaIntegrityService {
       });
     }
 
-    const report: IntegrityReport = {
+    const report: FileReport = {
       missingOriginals,
       missingVariants: deadVariants.map((v) => ({ assetId: String(v.assetId), label: v.label })),
       checkedAt: new Date().toISOString(),

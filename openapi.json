@@ -5232,6 +5232,7 @@
             "name": "limit",
             "required": false,
             "in": "query",
+            "description": "Default 12, max 24.",
             "schema": {
               "type": "string"
             }
@@ -5247,7 +5248,38 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPostList"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "News"
+        ]
+      }
+    },
+    "/news/slugs": {
+      "get": {
+        "operationId": "NewsController_slugs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicPostSlug"
+                  }
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -5279,7 +5311,14 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPostDetail"
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -8619,6 +8658,214 @@
           }
         },
         "additionalProperties": false
+      },
+      "PublicPostListItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "titleAr": {
+            "type": "string"
+          },
+          "titleEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "excerptAr": {
+            "type": "string",
+            "nullable": true,
+            "description": "Falls back to the first 180 characters of the body as plain text when empty."
+          },
+          "excerptEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "bodyAr": {
+            "type": "string",
+            "nullable": true,
+            "deprecated": true,
+            "description": "Raw Markdown. Deprecated on the list: read the body from GET /news/{slug}. Removed in a later release."
+          },
+          "bodyEn": {
+            "type": "string",
+            "nullable": true,
+            "deprecated": true
+          },
+          "publishedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "coverAsset": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "titleAr",
+          "titleEn",
+          "excerptAr",
+          "excerptEn",
+          "bodyAr",
+          "bodyEn",
+          "publishedOn",
+          "coverAsset"
+        ]
+      },
+      "PublicPostList": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicPostListItem"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "data",
+          "total",
+          "page",
+          "limit"
+        ]
+      },
+      "PublicPostSlug": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "publishedOn": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "slug",
+          "publishedOn"
+        ]
+      },
+      "PublicPostNeighbour": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "titleAr": {
+            "type": "string"
+          },
+          "titleEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "slug",
+          "titleAr",
+          "titleEn"
+        ]
+      },
+      "PublicPostDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "titleAr": {
+            "type": "string"
+          },
+          "titleEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "excerptAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "excerptEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "bodyAr": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sanitised HTML rendered from Markdown."
+          },
+          "bodyEn": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sanitised HTML rendered from Markdown."
+          },
+          "publishedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "coverAsset": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          },
+          "prev": {
+            "nullable": true,
+            "description": "Next older published post (published_on DESC, id DESC); null at the end, or when this post has no published_on.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicPostNeighbour"
+              }
+            ]
+          },
+          "next": {
+            "nullable": true,
+            "description": "Next newer published post; null at the start.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicPostNeighbour"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "titleAr",
+          "titleEn",
+          "excerptAr",
+          "excerptEn",
+          "bodyAr",
+          "bodyEn",
+          "publishedOn",
+          "coverAsset",
+          "prev",
+          "next"
+        ]
       },
       "CreateLicenceDto": {
         "type": "object",

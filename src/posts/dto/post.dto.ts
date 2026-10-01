@@ -18,8 +18,16 @@ export const createPostSchema = z
   })
   .strict();
 
+/** Doc 49: slugs a static `GET /news/<x>` route would shadow. */
+export const RESERVED_POST_SLUGS: ReadonlySet<string> = new Set(['slugs']);
+
 export const updatePostSchema = createPostSchema.partial().extend({
-  slug: z.string().min(1).max(191).optional(),
+  slug: z
+    .string()
+    .min(1)
+    .max(191)
+    .refine((s) => !RESERVED_POST_SLUGS.has(s), { message: 'This slug is reserved' })
+    .optional(),
 });
 
 export class CreatePostDto extends createZodDto(createPostSchema) {}
