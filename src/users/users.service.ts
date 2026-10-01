@@ -2,10 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository, type EntityManager } from 'typeorm';
 import { User, type UserRole } from '../database/entities/user.entity.js';
-import { Session } from '../database/entities/session.entity.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
 import { ErrorCode } from '../common/problem-details/error-codes.js';
 import { toPublicUser, type PublicUser } from './public-user.js';
+import { revokeUserSessions } from '../auth/credentials.util.js';
 
 /**
  * An unusable Argon2id-shaped hash. Real Argon2id verification against it
@@ -24,16 +24,26 @@ export interface UpdateUserInput {
   isLocked?: boolean;
 }
 
+function withInviteState(user: User): PublicUser {
+  return { ...toPublicUser(user), invitePending: user.passwordHash === UNUSABLE_PASSWORD_HASH };
+}
+
 @Injectable()
 export class UsersService {
   constructor(
     @InjectRepository(User) private readonly userRepo: Repository<User>,
-    @InjectRepository(Session) private readonly sessionRepo: Repository<Session>,
   ) {}
 
+  /** Doc 49 §5.3: with `invitePending` (never the hash itself), so the admin knows who resend-invite applies to. */
   async findAll(): Promise<PublicUser[]> {
-    const users = await this.userRepo.find({ order: { createdAt: 'ASC' } });
-    return users.map(toPublicUser);
+    const users = await this.userRepo.createQueryBuilder('u').addSelect('u.passwordHash').orderBy('u.createdAt', 'ASC').getMany();
+    return users.map(withInviteState);
+  }
+
+  async findOneForAdmin(id: string): Promise<PublicUser> {
+    const user = await this.userRepo.createQueryBuilder('u').addSelect('u.passwordHash').where('u.id = :id', { id }).getOne();
+    if (!user) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'User not found');
+    return withInviteState(user);
   }
 
   async findById(id: string): Promise<User> {
@@ -50,7 +60,9 @@ export class UsersService {
   async createInvitedUser(email: string, name: string, role: UserRole): Promise<User> {
     const existing = await this.findByEmail(email);
     if (existing) {
-      throw new ProblemException(409, ErrorCode.VALIDATION_FAILED, 'A user with that email already exists');
+      // Doc 49 §5.3: was 409 VALIDATION_FAILED; now its own code, shared
+      // with POST /admin/users. The lookup is case-insensitive (_ci collation).
+      throw new ProblemException(409, ErrorCode.EMAIL_TAKEN, 'A user with that email already exists', { field: 'email' });
     }
     const user = this.userRepo.create({
       email,
@@ -129,13 +141,7 @@ export class UsersService {
       const saved = await manager.save(target);
 
       if (wasLocking) {
-        await manager
-          .createQueryBuilder()
-          .update(Session)
-          .set({ revokedAt: () => 'CURRENT_TIMESTAMP(3)' })
-          .where('user_id = :userId', { userId: targetId })
-          .andWhere('revoked_at IS NULL')
-          .execute();
+        await revokeUserSessions(manager, targetId);
       }
 
       return { before, after: toPublicUser(saved) };

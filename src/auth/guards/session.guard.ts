@@ -95,7 +95,7 @@ export class SessionGuard implements CanActivate {
       return false;
     }
 
-    req.user = { id: row.user.id, role: row.user.role };
+    req.user = { id: row.user.id, role: row.user.role, mustChangePassword: row.user.mustChangePassword };
     req.sessionId = row.id;
     req.sessionTokenHash = tokenHash;
 
