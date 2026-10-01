@@ -33,11 +33,7 @@ const CHARSET = 'utf8mb4_unicode_ci';
  */
 async function detectType(): Promise<'mysql' | 'mariadb'> {
   const connection = await mysql.createConnection({
-    host: env.DB_HOST,
-    port: env.DB_PORT,
-    user: env.DB_USER,
-    password: env.DB_PASSWORD,
-    database: env.DB_NAME,
+    ...env.DATABASE_URL,
     charset: CHARSET,
   });
   try {
@@ -74,11 +70,11 @@ export const AppDataSource: Promise<DataSource> = detectType().then(
   (type) =>
     new (type === 'mariadb' ? MariaDbDataSource : DataSource)({
       type,
-      host: env.DB_HOST,
-      port: env.DB_PORT,
-      username: env.DB_USER,
-      password: env.DB_PASSWORD,
-      database: env.DB_NAME,
+      host: env.DATABASE_URL.host,
+      port: env.DATABASE_URL.port,
+      username: env.DATABASE_URL.user,
+      password: env.DATABASE_URL.password,
+      database: env.DATABASE_URL.database,
       charset: CHARSET,
       synchronize: false,
       entities,

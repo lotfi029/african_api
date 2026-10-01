@@ -6,6 +6,52 @@ import { z } from 'zod';
  * No JWT_SECRET (sessions are server-side, D-06) and no SMTP_* (mail is
  * configured in the dashboard, D-11).
  */
+/**
+ * One connection string instead of five DB_* variables:
+ *   mysql://user:password@host:3306/database
+ * `mariadb://` is accepted too; the port defaults to 3306. Characters in the
+ * user or password that mean something in a URL (@ : / ? # % …) must be
+ * percent-encoded — `encodeURIComponent(password)` gives the right form.
+ * scripts/lib/database-url.mjs is the same parser for the plain-node scripts.
+ */
+export interface DbConfig {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  database: string;
+}
+
+const databaseUrl = z
+  .string()
+  .min(1)
+  .transform((raw, ctx): DbConfig => {
+    let url: URL;
+    try {
+      url = new URL(raw);
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'not a valid URL (mysql://user:password@host:3306/database)' });
+      return z.NEVER;
+    }
+    if (url.protocol !== 'mysql:' && url.protocol !== 'mariadb:') {
+      ctx.addIssue({ code: 'custom', message: 'must start with mysql:// or mariadb://' });
+      return z.NEVER;
+    }
+    const database = decodeURIComponent(url.pathname.replace(/^\//, ''));
+    if (!url.hostname || !url.username || !database) {
+      ctx.addIssue({ code: 'custom', message: 'needs a user, a host and a database name' });
+      return z.NEVER;
+    }
+    return {
+      // URL keeps the brackets on an IPv6 host ([::1]); the driver wants it bare.
+      host: url.hostname.replace(/^\[|\]$/g, ''),
+      port: url.port ? Number(url.port) : 3306,
+      user: decodeURIComponent(url.username),
+      password: decodeURIComponent(url.password),
+      database,
+    };
+  });
+
 function boolFromString(defaultValue: 'true' | 'false') {
   return z
     .enum(['true', 'false'])
@@ -22,11 +68,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'staging', 'production']),
   PORT: z.coerce.number().int().positive().default(3000),
 
-  DB_HOST: z.string().min(1),
-  DB_PORT: z.coerce.number().int().positive().default(3306),
-  DB_USER: z.string().min(1),
-  DB_PASSWORD: z.string(),
-  DB_NAME: z.string().min(1),
+  DATABASE_URL: databaseUrl,
 
   SESSION_COOKIE_NAME: z.string().min(1).default('ha_sid'),
   SESSION_IDLE_HOURS: z.coerce.number().positive().default(8),

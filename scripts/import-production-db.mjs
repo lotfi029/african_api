@@ -3,7 +3,7 @@
 // verifies the result.
 //
 // Why this exists rather than `npm run migrate`: migrate.mjs is for local
-// databases (it refuses a remote DB_HOST since doc 43), and npm cannot run on
+// databases (it refuses a remote database host since doc 43), and npm cannot run on
 // Hostinger itself (DEPLOYMENT-HOSTINGER.md §1.4). Until doc 43 migrate.mjs
 // also connected with MySQL 8's utf8mb4_0900_ai_ci, which MariaDB 10.11 does
 // not have. darafrica-production-import.sql is the ported one-shot
@@ -24,8 +24,7 @@
 // Credentials come from the environment (or a local .env). Never pass a
 // password on the command line — it lands in your shell history:
 //
-//   DB_HOST=srv2081.hstgr.io DB_USER=u915282432_african_api \
-//   DB_NAME=u915282432_african_db DB_PASSWORD=... \
+//   DATABASE_URL='mysql://u915282432_african_api:...@srv2081.hstgr.io:3306/u915282432_african_db' \
 //   node scripts/import-production-db.mjs
 
 import { readFile } from 'node:fs/promises';
@@ -33,6 +32,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
+import { dbFromEnv } from './lib/database-url.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const sqlFile = path.join(__dirname, 'darafrica-production-import.sql');
@@ -40,18 +40,8 @@ const sqlFile = path.join(__dirname, 'darafrica-production-import.sql');
 const doImport = process.argv.includes('--import');
 const force = process.argv.includes('--force');
 
-// `allowEmpty` is for DB_PASSWORD only: a blank password is a real
-// configuration (the CI workflow's MySQL service uses one), while a blank
-// DB_HOST or DB_NAME is always a mistake worth catching here rather than as a
-// confusing driver error.
-function env(name, { fallback, allowEmpty = false } = {}) {
-  const value = process.env[name] ?? fallback;
-  if (value === undefined || (value === '' && !allowEmpty)) {
-    console.error(`Missing required env var: ${name}`);
-    process.exit(1);
-  }
-  return value;
-}
+// Parsed up front so the failure handler at the bottom can name the host.
+const db = dbFromEnv();
 
 /**
  * The counts the import file's own header says to check. Reference content
@@ -156,15 +146,10 @@ async function meetingYearExpression() {
 }
 
 async function main() {
-  const host = env('DB_HOST');
-  const database = env('DB_NAME');
+  const { host, database } = db;
 
   const connection = await mysql.createConnection({
-    host,
-    port: Number(env('DB_PORT', { fallback: '3306' })),
-    user: env('DB_USER'),
-    password: env('DB_PASSWORD', { allowEmpty: true }),
-    database,
+    ...db,
     // Matches src/database/database.module.ts. The full collation name, not
     // the bare charset: mysql2 negotiates utf8mb4_general_ci for 'utf8mb4'.
     charset: 'utf8mb4_unicode_ci',
@@ -219,11 +204,11 @@ await main().catch((err) => {
   // A bare stack trace here is almost always one of three things, and none
   // of them is a bug in this script.
   if (err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT' || err.code === 'ENOTFOUND') {
-    console.error(`\nCannot reach ${process.env.DB_HOST}:${process.env.DB_PORT ?? 3306} (${err.code}).`);
-    console.error('Check DB_HOST, and that remote MySQL access is enabled for your IP');
+    console.error(`\nCannot reach ${db.host}:${db.port} (${err.code}).`);
+    console.error("Check DATABASE_URL's host, and that remote MySQL access is enabled for your IP");
     console.error('in hPanel > Databases > Remote MySQL.');
   } else if (err.code === 'ER_ACCESS_DENIED_ERROR') {
-    console.error('\nAccess denied — check DB_USER and DB_PASSWORD.');
+    console.error("\nAccess denied — check the user and password in DATABASE_URL.");
   } else {
     console.error(`\n${err.sqlMessage ?? err.message}`);
   }

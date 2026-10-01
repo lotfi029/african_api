@@ -17,7 +17,7 @@
 // NODE_ENV=development) ran this against Hostinger and loaded 003_dev_sample
 // — fake content plus two dev accounts — into the live site. Production is
 // migrated by importing a SQL bundle in phpMyAdmin (DEPLOYMENT-HOSTINGER.md
-// §1.4), so a remote DB_HOST here is almost always that same mistake. Even
+// §1.4), so a remote DATABASE_URL host here is almost always that same mistake. Even
 // with the override, migrations/dev/ is never applied to a remote host,
 // whatever NODE_ENV says.
 //
@@ -33,6 +33,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
+import { dbFromEnv } from './lib/database-url.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsDir = path.join(__dirname, '..', 'migrations');
@@ -96,11 +97,11 @@ async function resolveMigrationFiles(isLocalHost) {
 }
 
 async function main() {
-  const host = env('DB_HOST');
-  const isLocalHost = LOCAL_HOSTS.has(host);
+  const db = dbFromEnv();
+  const isLocalHost = LOCAL_HOSTS.has(db.host);
   if (!isLocalHost && process.env.ALLOW_REMOTE_MIGRATE !== 'yes') {
     console.error(
-      `Refusing to migrate a non-local DB_HOST (${host}).\n` +
+      `Refusing to migrate a non-local database host (${db.host}).\n` +
         'Production is migrated by importing a SQL bundle (DEPLOYMENT-HOSTINGER.md §1.4).\n' +
         'If this really is a remote database you mean to migrate, set ALLOW_REMOTE_MIGRATE=yes.',
     );
@@ -114,11 +115,7 @@ async function main() {
   const meetingYearExpression = statusOnly ? undefined : await loadMeetingYearExpression();
 
   const connection = await mysql.createConnection({
-    host,
-    port: Number(env('DB_PORT', '3306')),
-    user: env('DB_USER'),
-    password: env('DB_PASSWORD'),
-    database: env('DB_NAME'),
+    ...db,
     // Full collation, not just the charset name — src/database/database.module.ts
     // is the single source of truth for this string, and every table in
     // 001_schema.sql uses it. mysql2 otherwise negotiates utf8mb4_general_ci;
@@ -190,7 +187,7 @@ async function main() {
     }
   }
 
-  await writeMeetingYearMetadata(connection, meetingYearExpression);
+  await writeMeetingYearMetadata(connection, meetingYearExpression, db.database);
 
   await connection.end();
   console.log('All migrations applied.');
@@ -223,8 +220,7 @@ async function loadMeetingYearExpression() {
  * clean on both. Written after the migrations run so a fresh database gets it
  * in the same pass that creates `meetings`.
  */
-async function writeMeetingYearMetadata(connection, expression) {
-  const dbName = env('DB_NAME');
+async function writeMeetingYearMetadata(connection, expression, dbName) {
   const [[column]] = await connection.query(
     `SELECT GENERATION_EXPRESSION AS expr FROM information_schema.COLUMNS
       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'meetings' AND COLUMN_NAME = 'meeting_year'`,

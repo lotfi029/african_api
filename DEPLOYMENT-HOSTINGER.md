@@ -144,13 +144,13 @@ that window, make it in phpMyAdmin on both rows so they stay in step:
 API cache (Admin → Cache) or wait for its TTL.
 
 **Never point a dev `.env` at this database.** On 29 Sep 2026 a developer
-`.env` held the production `DB_*` values next to `NODE_ENV=development`, and a
+`.env` held the production database credentials next to `NODE_ENV=development`, and a
 plain `npm run migrate` loaded 005–007 **and** `003_dev_sample.sql` — the fake
 content and two dev accounts — into the live site (doc 43 Step 0). Since doc 43:
 
-- `migrate.mjs` refuses any non-local `DB_HOST` unless `ALLOW_REMOTE_MIGRATE=yes`,
+- `migrate.mjs` refuses any non-local `DATABASE_URL` host unless `ALLOW_REMOTE_MIGRATE=yes`,
   and never applies `migrations/dev/` to a non-local host, whatever `NODE_ENV` says.
-- `npm run smoke` and `npm run db:reset` refuse a non-local `DB_HOST` outright.
+- `npm run smoke` and `npm run db:reset` refuse a non-local `DATABASE_URL` host outright.
 - Production credentials live only in `.env.production.local` (git-ignored). The
   scripts meant for production (`db:prod:verify-041`, `db:prod:audit-content`,
   `smoke:prod:041`, `media:backfill-sanitize`) read that file and **never**
@@ -233,11 +233,7 @@ problem.
 ```
 NODE_ENV=production
 PORT=3000
-DB_HOST=srv2081.hstgr.io
-DB_PORT=3306
-DB_USER=u915282432_african_api
-DB_NAME=u915282432_african_db
-DB_PASSWORD=<the database user's password>
+DATABASE_URL=mysql://u915282432_african_api:<password, percent-encoded>@srv2081.hstgr.io:3306/u915282432_african_db
 SESSION_COOKIE_NAME=ha_sid
 SESSION_IDLE_HOURS=8
 SESSION_ABSOLUTE_DAYS=30
@@ -256,6 +252,13 @@ ALLOW_DEV_PASSWORD_FIXUP=false
 ```
 
 The ones that bite:
+
+- **`DATABASE_URL`** replaces the old five `DB_HOST` / `DB_PORT` / `DB_USER` /
+  `DB_PASSWORD` / `DB_NAME` variables: `mysql://user:password@host:port/database`
+  (`mariadb://` also works; the port defaults to 3306). Any character in the
+  password that means something in a URL — `@ : / ? # % &` and so on — must be
+  percent-encoded, or the boot check rejects it / the login fails. Get the
+  encoded form with `node -e "console.log(encodeURIComponent(process.argv[1]))" 'the-password'`.
 
 - **`APP_ENCRYPTION_KEY`** encrypts the stored SMTP password with AES-256-GCM.
   It is **permanent**: rotating it makes the saved password unreadable and mail
@@ -304,9 +307,8 @@ is already enabled for this database. Set the credentials in your shell (not
 on the command line, where they reach your shell history) and run:
 
 ```bash
-DB_HOST=srv2081.hstgr.io DB_PORT=3306 \
-DB_USER=u915282432_african_api DB_NAME=u915282432_african_db \
-DB_PASSWORD='...' npm run db:prod:import
+DATABASE_URL='mysql://u915282432_african_api:...@srv2081.hstgr.io:3306/u915282432_african_db' \
+npm run db:prod:import
 ```
 
 `scripts/import-production-db.mjs` refuses to run over a database that already
@@ -320,7 +322,7 @@ normalisation of the `meetings.meeting_year` expression.
 Re-run the read-only half at any time:
 
 ```bash
-DB_HOST=... DB_USER=... DB_NAME=... DB_PASSWORD='...' npm run db:prod:verify
+DATABASE_URL='mysql://...' npm run db:prod:verify
 ```
 
 Tested end to end against MariaDB 10.11.19 and 11.8.9 (the host's version)
@@ -332,7 +334,7 @@ file's header about differing normalisation did not bite.
 Credentials go in the shell's environment, never on the command line or in a
 committed file. A password typed at a PowerShell prompt is saved to
 PSReadLine's history file — if one leaks, rotate it in hPanel and update the
-site's `DB_PASSWORD` variable in the same sitting, because remote access to
+password inside the site's `DATABASE_URL` variable in the same sitting, because remote access to
 this database is open to `%`.
 
 **Alternative — phpMyAdmin.** Open it from hPanel → Databases → phpMyAdmin,
@@ -394,8 +396,8 @@ the dev fixture or its accounts are present. Where the fix is a statement, it
 prints the statement for phpMyAdmin — it never runs one. Exits non-zero on any
 FAIL.
 
-Credentials come from `.env.production.local` (`DB_HOST`, `DB_PORT`, `DB_USER`,
-`DB_PASSWORD`, `DB_NAME`, optionally `API_ORIGIN`); your IP must be allowed
+Credentials come from `.env.production.local` (`DATABASE_URL`, optionally
+`API_ORIGIN`); your IP must be allowed
 under hPanel → Databases → Remote MySQL.
 
 ### 4.2 After a deploy that changes a write path — optional

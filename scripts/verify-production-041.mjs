@@ -11,7 +11,7 @@
 //
 // Credentials: the environment, else DOTENV_CONFIG_PATH, else
 // .env.production.local (scripts/lib/prod-env.mjs — never `.env`):
-//   DB_HOST DB_PORT DB_USER DB_PASSWORD DB_NAME   the remote MariaDB
+//   DATABASE_URL                                 the remote MariaDB (mysql://user:pass@host:3306/db)
 //   API_ORIGIN                                   default https://api.darafrica.org
 //   PDF_CATEGORY_SLUGS                           default policies,governance,plans,reports
 //
