@@ -14,6 +14,8 @@ import { PasswordService } from './password.service.js';
 import { SessionGuard } from './guards/session.guard.js';
 import { RolesGuard } from './guards/roles.guard.js';
 import { CsrfGuard } from './guards/csrf.guard.js';
+import { PasswordChangeGuard } from './guards/password-change.guard.js';
+import { AdminUsersController } from './admin-users.controller.js';
 import { BootstrapService } from './bootstrap.service.js';
 
 @Module({
@@ -23,7 +25,7 @@ import { BootstrapService } from './bootstrap.service.js';
     MailModule,
     UsersModule,
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, AdminUsersController],
   providers: [
     AuthService,
     PasswordService,
@@ -35,8 +37,10 @@ import { BootstrapService } from './bootstrap.service.js';
     // matters — Roles reads req.user and Csrf reads req.sessionTokenHash,
     // both written by Session, so Session must resolve first; AppModule
     // lists ThrottlerModule before AuthModule in its own imports so
-    // ThrottlerGuard still runs before all three.
+    // ThrottlerGuard still runs before all four. Doc 49: PasswordChangeGuard
+    // reads req.user.mustChangePassword, also written by Session.
     { provide: APP_GUARD, useClass: SessionGuard },
+    { provide: APP_GUARD, useClass: PasswordChangeGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: CsrfGuard },
   ],

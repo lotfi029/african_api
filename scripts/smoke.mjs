@@ -182,7 +182,7 @@ test('I-1: alt-text gate blocks an attach with no altAr, allows it once set', as
   const asset = await uploadTinyPng();
 
   const blocked = await api('POST', '/admin/channels', {
-    body: { type: 'phone', labelAr: `smoke ${Date.now()}`, iconAssetId: asset.id },
+    body: { type: 'phone', value: '+966500000000', labelAr: `smoke ${Date.now()}`, iconAssetId: asset.id },
   });
   assert(blocked.status === 409, `expected 409, got ${blocked.status}: ${JSON.stringify(blocked.body)}`);
   assert(blocked.body?.code === 'ALT_TEXT_REQUIRED', `expected ALT_TEXT_REQUIRED, got ${blocked.body?.code}`);
@@ -191,7 +191,7 @@ test('I-1: alt-text gate blocks an attach with no altAr, allows it once set', as
   assert(altSet.status === 200, `setAltText failed: ${altSet.status}`);
 
   const allowed = await api('POST', '/admin/channels', {
-    body: { type: 'phone', labelAr: `smoke ${Date.now()}`, iconAssetId: asset.id },
+    body: { type: 'phone', value: '+966500000000', labelAr: `smoke ${Date.now()}`, iconAssetId: asset.id },
   });
   assert(allowed.status === 201, `expected 201 once alt text is set, got ${allowed.status}: ${JSON.stringify(allowed.body)}`);
 
@@ -1184,7 +1184,7 @@ test('B0-4: an editor cannot delete content, delete media, or read the audit log
     return;
   }
 
-  const created = await api('POST', '/admin/channels', { body: { type: 'phone', labelAr: `smoke b0-4 ${Date.now()}` } });
+  const created = await api('POST', '/admin/channels', { body: { type: 'phone', value: '+966500000000', labelAr: `smoke b0-4 ${Date.now()}` } });
   assert(created.status === 201, `admin create failed: ${created.status}: ${JSON.stringify(created.body)}`);
   const asset = await uploadTinyPng();
 
@@ -2760,6 +2760,526 @@ test('doc 48/49 §6: the primary licence seeded by migration 010 can be given it
       }
     });
   });
+});
+
+// ---------------------------------------------------------------------------
+// Doc 49 — member profiles (PR B)
+
+async function withGovernanceBody(fn, { isPublished = true } = {}) {
+  const slug = `smoke-body-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  const body = await api('POST', '/admin/bodies', { body: { slug, nameAr: 'هيئة اختبار', nameEn: 'Test body', isPublished } });
+  assert(body.status === 201, `body create failed: ${body.status} ${JSON.stringify(body.body)}`);
+  try {
+    return await fn(body.body);
+  } finally {
+    // Members cascade with their body (fk_members_body ON DELETE CASCADE).
+    await api('DELETE', `/admin/bodies/${body.body.id}`);
+  }
+}
+
+test('doc 49 §3: a member profile — brief/body/phone/email on create, the list shows the card without the body, the detail renders it', async () => {
+  await withGovernanceBody(async (gb) => {
+    const photo = await uploadAltImage();
+    const created = await api('POST', '/admin/members', {
+      body: {
+        bodyId: gb.id,
+        nameAr: 'سعاد',
+        roleAr: 'رئيسة المجلس',
+        roleEn: 'Chair',
+        photoAssetId: photo.id,
+        briefAr: '  نبذة قصيرة  ',
+        bodyAr: '## السيرة\n\nخبرة **طويلة** <script>alert(1)</script>',
+        phone: ' +966 (11) 555-0100 ',
+        email: ' Chair@Example.ORG ',
+        isPublished: true,
+      },
+    });
+    assert(created.status === 201, `create failed: ${created.status} ${JSON.stringify(created.body)}`);
+    const m = created.body;
+    assert(m.briefAr === 'نبذة قصيرة' && m.phone === '+966 (11) 555-0100' && m.email === 'chair@example.org', `brief/phone trimmed and email lowercased, got ${JSON.stringify([m.briefAr, m.phone, m.email])}`);
+
+    const bare = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'عضو', roleAr: 'عضو', phone: '', email: '', briefAr: '', sortOrder: 2 } });
+    assert(bare.status === 201 && bare.body.phone === null && bare.body.email === null && bare.body.briefAr === null, `empty phone/email/brief must be stored as null, got ${bare.status} ${JSON.stringify(bare.body)}`);
+
+    const list = await fetch(`${BASE}/governance/bodies/${gb.slug}/members?lang=en`).then((r) => r.json());
+    const card = list.members.find((x) => x.id === m.id);
+    assert(card && card.brief === 'نبذة قصيرة' && card.hasProfile === true && card.phone === '+966 (11) 555-0100' && card.email === 'chair@example.org', `the card must carry brief (en falls back to ar), contacts and hasProfile, got ${JSON.stringify(card)}`);
+    assert(card.role === 'Chair', `role is the job title, collapsed, got ${card.role}`);
+    assert(!('body' in card) && !('bodyAr' in card), 'the list must not carry the body');
+    assert(list.members.find((x) => x.id === bare.body.id)?.hasProfile === false, 'a member with no brief or body has no profile');
+
+    const res = await fetch(`${BASE}/governance/members/${m.id}?lang=ar`);
+    assert(res.status === 200, `detail failed: ${res.status}`);
+    const detail = await res.json();
+    assert(detail.body.includes('<strong>طويلة</strong>') && !detail.body.includes('<script'), `the body must be rendered and sanitised, got ${detail.body}`);
+    assert(detail.governanceBody?.slug === gb.slug && detail.governanceBody.name === 'هيئة اختبار', `the detail names its body, got ${JSON.stringify(detail.governanceBody)}`);
+    assert(detail.photoAsset?.publicId === photo.publicId && detail.hasProfile === true, 'the detail carries the card fields');
+    assert(res.headers.get('cache-control')?.includes('public'), `the detail is a cached public route, got ${res.headers.get('cache-control')}`);
+
+    // Editing the profile is visible at once (the governance tag is purged).
+    await api('PATCH', `/admin/members/${m.id}`, { body: { briefAr: 'نبذة محدثة' } });
+    const edited = await fetch(`${BASE}/governance/members/${m.id}`).then((r) => r.json());
+    assert(edited.brief === 'نبذة محدثة', `an edit must purge the cached detail, got ${edited.brief}`);
+
+    // A sort-only PATCH on a published member always passes.
+    const sorted = await api('PATCH', `/admin/members/${m.id}`, { body: { sortOrder: 9 } });
+    assert(sorted.status === 200, `a sort-only PATCH must pass, got ${sorted.status}`);
+  });
+});
+
+test('doc 49 §3: member detail 404s for a malformed id, an unknown id, an unpublished member and a member of an unpublished body; a preview token unlocks a draft', async () => {
+  for (const bad of ['abc', '0', '1.5', '-1', '123456789012345678901', "1'or'1"]) {
+    const res = await fetch(`${BASE}/governance/members/${encodeURIComponent(bad)}`);
+    assert(res.status === 404, `a malformed id (${bad}) must 404, got ${res.status}`);
+    const body = await res.json();
+    assert(body.code === 'NOT_FOUND', `a malformed id must be a problem-details 404, got ${JSON.stringify(body)}`);
+  }
+  assert((await fetch(`${BASE}/governance/members/999999999`)).status === 404, 'an unknown id must 404');
+
+  await withGovernanceBody(async (gb) => {
+    const draft = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'مسودة', roleAr: 'عضو', isPublished: false } });
+    assert(draft.status === 201, `create failed: ${draft.status}`);
+    assert((await fetch(`${BASE}/governance/members/${draft.body.id}`)).status === 404, 'an unpublished member must 404');
+    const minted = await api('GET', `/admin/preview-token?collection=body_members&id=${draft.body.id}`);
+    assert(minted.status === 200, `minting a body_members preview token failed: ${minted.status} ${JSON.stringify(minted.body)}`);
+    const preview = await fetch(`${BASE}/governance/members/${draft.body.id}?preview=${minted.body.token}`);
+    assert(preview.status === 200 && preview.headers.get('cache-control') === 'private, no-store', `a preview token must unlock the draft, uncached, got ${preview.status} ${preview.headers.get('cache-control')}`);
+    assert((await fetch(`${BASE}/governance/members/${draft.body.id}`)).status === 404, 'the preview must not be cached for anonymous readers');
+  });
+
+  await withGovernanceBody(
+    async (gb) => {
+      const live = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'عضو', roleAr: 'عضو', isPublished: true } });
+      assert(live.status === 201, `create failed: ${live.status}`);
+      assert((await fetch(`${BASE}/governance/members/${live.body.id}`)).status === 404, 'a published member of an unpublished body must 404');
+    },
+    { isPublished: false },
+  );
+});
+
+test('doc 49 §3.2: member contact fields are validated — a bad phone or email is a 400 on that field', async () => {
+  await withGovernanceBody(async (gb) => {
+    for (const [field, value] of [
+      ['phone', '12ab34'],
+      ['phone', '123'],
+      ['phone', '1'.repeat(31)],
+      ['email', 'not-an-email'],
+      ['briefAr', 'x'.repeat(601)],
+    ]) {
+      const res = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'عضو', roleAr: 'عضو', [field]: value } });
+      assert(res.status === 400 && res.body.code === 'VALIDATION_FAILED', `${field}=${value.slice(0, 20)} must 400, got ${res.status}`);
+      assert(res.body.issues?.some((i) => i.path?.[0] === field), `the issue must name ${field}, got ${JSON.stringify(res.body.issues)}`);
+    }
+    const blank = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: '   ', roleAr: 'عضو' } });
+    assert(blank.status === 400, `a blank name must 400, got ${blank.status}`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Doc 49 — channel icons and link rules (PR C)
+
+async function homeChannel(id) {
+  const home = await fetch(`${BASE}/home?lang=en`).then((r) => r.json());
+  return home.channels.find((c) => c.id === id);
+}
+
+async function createChannel(body) {
+  return api('POST', '/admin/channels', { body: { labelAr: `قناة ${Date.now()}`, ...body } });
+}
+
+test('doc 49 §4: a channel carries an icon key and a server-built href on /home, per type', async () => {
+  const created = [];
+  const make = async (body) => {
+    const res = await createChannel(body);
+    assert(res.status === 201, `create ${JSON.stringify(body)} failed: ${res.status} ${JSON.stringify(res.body)}`);
+    created.push(res.body.id);
+    return res.body;
+  };
+  try {
+    const tiktok = await make({ type: 'social', icon: 'tiktok', value: '@darafrica', url: 'https://www.tiktok.com/@darafrica' });
+    const upgraded = await make({ type: 'social', value: 'Site', url: 'http://example.org/page' });
+    assert(upgraded.url === 'https://example.org/page', `http:// must be upgraded on save, got ${upgraded.url}`);
+    const phone = await make({ type: 'phone', value: '+966 55 123 4567', url: 'https://evil.example/' });
+    assert(phone.url === null, `a phone channel's url is ignored (stored null), got ${phone.url}`);
+    const local = await make({ type: 'phone', value: '055 123 4567' });
+    const wa = await make({ type: 'whatsapp', value: '00966 55 123 4567' });
+    const mail = await make({ type: 'email', value: ' Info@Example.ORG ' });
+    assert(mail.value === 'info@example.org', `an email is trimmed and lowercased, got ${mail.value}`);
+    const address = await make({ type: 'address', value: 'الرياض' });
+
+    const expect = [
+      [tiktok, 'tiktok', 'https://www.tiktok.com/@darafrica'],
+      [upgraded, 'website', 'https://example.org/page'],
+      [phone, 'phone', 'tel:+966551234567'],
+      [local, 'phone', 'tel:0551234567'],
+      [wa, 'whatsapp', 'https://wa.me/966551234567'],
+      [mail, 'email', 'mailto:info@example.org'],
+      [address, 'address', null],
+    ];
+    for (const [row, icon, href] of expect) {
+      const pub = await homeChannel(row.id);
+      assert(pub, `channel ${row.id} (${row.type}) must be on /home`);
+      assert(pub.icon === icon && pub.href === href, `${row.type} ${row.value}: expected icon=${icon} href=${href}, got icon=${pub.icon} href=${pub.href}`);
+      assert('iconAssetId' in pub, 'iconAssetId stays on the payload for one release');
+    }
+
+    // The icon can be changed and cleared back to the default.
+    await api('PATCH', `/admin/channels/${tiktok.id}`, { body: { icon: null } });
+    assert((await homeChannel(tiktok.id)).icon === 'website', 'a cleared icon falls back to the type default');
+  } finally {
+    for (const id of created) await api('DELETE', `/admin/channels/${id}`);
+  }
+});
+
+test('doc 49 §4.3: channel writes are validated — unknown icon, unsafe or missing social link, a link on address/hours, a local WhatsApp number', async () => {
+  const cases = [
+    [{ type: 'social', icon: 'myspace', url: 'https://myspace.com/x' }, 'icon'],
+    [{ type: 'social', url: 'javascript:alert(1)' }, 'url'],
+    [{ type: 'social', url: 'data:text/html,<b>x</b>' }, 'url'],
+    [{ type: 'social', url: 'ftp://example.org/x' }, 'url'],
+    [{ type: 'social', value: '@handle' }, 'url'],
+    [{ type: 'address', value: 'الرياض', url: 'https://maps.example/x' }, 'url'],
+    [{ type: 'hours', value: '٨–٤', url: 'https://example.org' }, 'url'],
+    [{ type: 'whatsapp', value: '0551234567' }, 'value'],
+    [{ type: 'phone', value: 'call me' }, 'value'],
+    [{ type: 'email', value: 'not-an-email' }, 'value'],
+  ];
+  for (const [body, field] of cases) {
+    const res = await createChannel(body);
+    if (res.status === 201) await api('DELETE', `/admin/channels/${res.body.id}`);
+    const named = res.body?.field === field || res.body?.issues?.some((i) => i.path?.[0] === field);
+    assert(res.status === 400 && res.body.code === 'VALIDATION_FAILED' && named, `${JSON.stringify(body)} must 400 on ${field}, got ${res.status} ${JSON.stringify(res.body)}`);
+  }
+
+  // A PATCH that changes the type is checked against the merged row.
+  const ok = await createChannel({ type: 'social', url: 'https://example.org' });
+  assert(ok.status === 201, `create failed: ${ok.status}`);
+  try {
+    const toAddress = await api('PATCH', `/admin/channels/${ok.body.id}`, { body: { type: 'address' } });
+    assert(toAddress.status === 400 && toAddress.body.field === 'url', `switching to address while a link is set must 400 on url, got ${toAddress.status}`);
+    const both = await api('PATCH', `/admin/channels/${ok.body.id}`, { body: { type: 'address', url: null, value: 'جدة' } });
+    assert(both.status === 200 && both.body.type === 'address', `switching with the link cleared must pass, got ${both.status} ${JSON.stringify(both.body)}`);
+  } finally {
+    await api('DELETE', `/admin/channels/${ok.body.id}`);
+  }
+});
+
+test('doc 49 §4.3: a channel saved before the rules is still served, never refused on an unrelated edit, listed by the integrity report, and fixed by a save', async () => {
+  const id = await withDb(async (conn) => {
+    const [r] = await conn.query("INSERT INTO channels (type, label_ar, value, url, is_published, sort_order) VALUES ('phone', 'هاتف قديم', '0551234567', 'tel:+966551234567', 1, 90)");
+    return String(r.insertId);
+  });
+  const draftId = await withDb(async (conn) => {
+    const [r] = await conn.query("INSERT INTO channels (type, label_ar, value, url, is_published, sort_order) VALUES ('social', 'بلا رابط', '@x', NULL, 0, 91)");
+    return String(r.insertId);
+  });
+  try {
+    await api('DELETE', '/admin/cache');
+    const pub = await homeChannel(id);
+    assert(pub && pub.icon === 'phone' && pub.href === 'tel:0551234567', `a legacy row is served with a built href, got ${JSON.stringify(pub)}`);
+    let report = (await api('GET', '/admin/media/integrity')).body;
+    assert(report.coverage.channelsFailingUrlRules.includes(id), `the report must list the legacy row, got ${JSON.stringify(report.coverage.channelsFailingUrlRules)}`);
+
+    const relabel = await api('PATCH', `/admin/channels/${id}`, { body: { labelAr: 'الهاتف' } });
+    assert(relabel.status === 200, `a relabel must not run the link rules, got ${relabel.status} ${JSON.stringify(relabel.body)}`);
+    const reorder = await api('POST', '/admin/channels/reorder', { body: [{ id, sortOrder: 92 }] });
+    assert(reorder.status === 201 || reorder.status === 200, `reorder failed: ${reorder.status}`);
+
+    const fix = await api('PATCH', `/admin/channels/${id}`, { body: { value: '+966 55 123 4567' } });
+    assert(fix.status === 200 && fix.body.url === null, `a save of the value applies the rules and drops the stored link, got ${fix.status} ${JSON.stringify(fix.body)}`);
+    report = (await api('GET', '/admin/media/integrity')).body;
+    assert(!report.coverage.channelsFailingUrlRules.includes(id), 'a fixed row drops out of the report');
+
+    const publish = await api('PATCH', `/admin/channels/${draftId}/publish`, { body: { isPublished: true } });
+    assert(publish.status === 400 && publish.body.field === 'url', `publishing a social channel with no link must 400 on url, got ${publish.status} ${JSON.stringify(publish.body)}`);
+  } finally {
+    await api('DELETE', `/admin/channels/${id}`);
+    await api('DELETE', `/admin/channels/${draftId}`);
+  }
+});
+
+test('doc 49 §4.2: the migration-012 backfill guesses icons from anchored link hosts, then social labels, and never overwrites a chosen icon', async () => {
+  const urlBackfill = await migrationStatement('012_channel_icons.sql', /UPDATE channels SET icon = CASE\s+WHEN LOWER\(url\)/);
+  const labelBackfill = await migrationStatement('012_channel_icons.sql', /UPDATE channels SET icon = CASE\s+WHEN LOWER\(CONCAT_WS/);
+  const rows = [
+    // [type, label_ar, label_en, url, icon before, icon expected]
+    ['social', 'صفحتنا', null, 'https://www.facebook.com/darafrica', null, 'facebook'],
+    ['social', 'حسابنا', null, 'https://x.com/darafrica', null, 'x'],
+    ['social', 'موقع', null, 'https://xx.com/a', null, null],
+    ['social', 'موقع', null, 'https://box.com/x.com', null, null],
+    ['social', 'قناة', null, 'https://t.me/darafrica', null, 'telegram'],
+    ['social', 'موقع', null, 'https://notat.me/', null, null],
+    ['social', 'مقاطع', null, 'https://youtu.be/abc', null, 'youtube'],
+    ['social', 'فيسبوك', null, null, null, 'facebook'],
+    ['social', 'X (تويتر)', 'X', null, null, 'x'],
+    ['social', 'سناب شات', null, null, null, 'snapchat'],
+    ['social', 'روابط', 'Links', null, null, null],
+    ['social', 'يوتيوب', null, 'https://www.tiktok.com/@a', null, 'tiktok'],
+    ['social', 'فيسبوك', null, null, 'instagram', 'instagram'],
+    ['whatsapp', 'واتساب', null, 'https://wa.me/966551234567', null, 'whatsapp'],
+    ['phone', 'فيسبوك', null, null, null, null],
+  ];
+  const ids = [];
+  try {
+    await withDb(async (conn) => {
+      for (const [type, labelAr, labelEn, url, icon] of rows) {
+        const [r] = await conn.query('INSERT INTO channels (type, label_ar, label_en, value, url, icon, is_published, sort_order) VALUES (?, ?, ?, NULL, ?, ?, 0, 99)', [type, labelAr, labelEn, url, icon]);
+        ids.push(String(r.insertId));
+      }
+      // Re-run on every row: rows outside this case already have an icon
+      // or no match, and the statements only touch `icon IS NULL`.
+      await conn.query(urlBackfill);
+      await conn.query(labelBackfill);
+      const [after] = await conn.query('SELECT id, icon FROM channels WHERE id IN (?)', [ids]);
+      const byId = new Map(after.map((r) => [String(r.id), r.icon]));
+      rows.forEach(([type, labelAr, , url, , expected], i) => {
+        assert(byId.get(ids[i]) === expected, `${type} "${labelAr}" ${url ?? '(no link)'}: expected ${expected}, got ${byId.get(ids[i])}`);
+      });
+    });
+  } finally {
+    await withDb((conn) => conn.query('DELETE FROM channels WHERE id IN (?)', [ids]));
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Doc 49 — user creation, admin-set password, forced change (PR D)
+
+/** Every password these cases type — the audit case checks none of them reached audit_log. */
+const doc49Secrets = [];
+/** audit_log id before the first account case — by id, not created_at, so DB and Node time zones never matter. */
+let doc49AuditFloor = null;
+async function markDoc49AuditFloor() {
+  doc49AuditFloor ??= await withDb(async (conn) => Number((await conn.query('SELECT COALESCE(MAX(id), 0) AS id FROM audit_log'))[0][0].id));
+}
+
+function strongPassword() {
+  const pw = `Kx7!${randomBytes(6).toString('hex')}#Qw`;
+  doc49Secrets.push(pw);
+  return pw;
+}
+
+/**
+ * The login route's own 5/min per-IP throttle is shared by the whole suite
+ * (see editorSession's comment); these cases add four sign-ins, so a 429
+ * waits out Retry-After once instead of failing the case.
+ */
+async function loginRetry(email, password) {
+  try {
+    return await loginAs(email, password);
+  } catch (err) {
+    if (!String(err).includes('429')) throw err;
+    await new Promise((r) => setTimeout(r, 61_000));
+    return loginAs(email, password);
+  }
+}
+
+/**
+ * Mail enabled against a closed local port: delivery fails without ever
+ * becoming terminal (I-6's comment), so the row keeps its rendered
+ * `payload` for the case to read — the email that would have gone out,
+ * links included — and nothing leaves the machine.
+ */
+async function withMailCapture(fn) {
+  const before = (await api('GET', '/admin/mail/settings')).body;
+  const set = await api('PUT', '/admin/mail/settings', { body: { isEnabled: true, driver: 'smtp', host: '127.0.0.1', port: 1, encryption: 'none', fromEmail: 'noreply@example.com' } });
+  assert(set.status === 200, `mail settings update failed: ${set.status} ${JSON.stringify(set.body)}`);
+  try {
+    return await fn();
+  } finally {
+    await api('PUT', '/admin/mail/settings', {
+      body: { isEnabled: before.isEnabled, driver: before.driver, host: before.host, port: before.port, encryption: before.encryption, fromEmail: before.fromEmail },
+    });
+  }
+}
+
+/** The newest mail_log row for (template, recipient), waiting briefly for the fire-and-forget send. */
+async function mailRow(templateKey, toEmail, newerThanId = 0) {
+  for (let i = 0; i < 20; i++) {
+    const row = await withDb(async (conn) => {
+      const [rows] = await conn.query('SELECT id, status, payload FROM mail_log WHERE template_key = ? AND to_email = ? AND id > ? ORDER BY id DESC LIMIT 1', [templateKey, toEmail, newerThanId]);
+      return rows[0];
+    });
+    if (row) return { ...row, payload: typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload };
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`no ${templateKey} mail_log row for ${toEmail}`);
+}
+
+const inviteToken = (payload) => payload?.text?.match(/\/admin\/accept\/([A-Za-z0-9_-]+)/)?.[1];
+
+test('doc 49 §5.4: invite mode — POST /admin/users sends user_invite; resend kills the old link; the new one takes a policy-checked password; the user signs in', async () => {
+  await markDoc49AuditFloor();
+  const email = `smoke-invite-${Date.now()}@example.com`;
+  const withPassword = await api('POST', '/admin/users', { body: { mode: 'invite', name: 'Doc Invitee', email, role: 'editor', password: strongPassword() } });
+  assert(withPassword.status === 400, `invite mode must refuse a password, got ${withPassword.status}`);
+
+  await withMailCapture(async () => {
+    const created = await api('POST', '/admin/users', { body: { mode: 'invite', name: 'Doc Invitee', email, role: 'editor' } });
+    assert(created.status === 201 && created.body.email === email && created.body.mustChangePassword === false, `invite create failed: ${created.status} ${JSON.stringify(created.body)}`);
+    const id = created.body.id;
+    try {
+      const first = await mailRow('user_invite', email);
+      assert(first.status === 'queued' || first.status === 'failed', `the invite must be queued for delivery, got ${first.status}`);
+      const oldToken = inviteToken(first.payload);
+      assert(oldToken, `the invite email must carry an accept link, got ${first.payload?.text}`);
+      assert(first.payload.text.includes(`${process.env.PUBLIC_BASE_URL ?? ''}/admin/accept/`), 'the link must be built on PUBLIC_BASE_URL');
+
+      const listed = (await api('GET', '/admin/users')).body.find((u) => u.id === id);
+      assert(listed?.invitePending === true && !('passwordHash' in listed), `the list must flag a pending invite without the hash, got ${JSON.stringify(listed)}`);
+
+      const resend = await api('POST', `/admin/users/${id}/resend-invite`);
+      assert(resend.status === 200, `resend failed: ${resend.status} ${JSON.stringify(resend.body)}`);
+      const second = await mailRow('user_invite', email, first.id);
+      const newToken = inviteToken(second.payload);
+      assert(newToken && newToken !== oldToken, 'resend must mail a new link');
+
+      const stale = await api('POST', `/admin/auth/accept/${oldToken}`, { body: { password: strongPassword() }, session: { cookie: '', csrfToken: '' } });
+      assert(stale.status === 400, `the old link must be dead after a resend, got ${stale.status}`);
+
+      const repeated = await api('POST', `/admin/auth/accept/${newToken}`, { body: { password: 'aaaaaaaaaaaa' }, session: { cookie: '', csrfToken: '' } });
+      assert(repeated.status === 400 && repeated.body.code === 'WEAK_PASSWORD' && repeated.body.rule === 'repeated_char', `a repeated-character password must 400 WEAK_PASSWORD/repeated_char, got ${repeated.status} ${JSON.stringify(repeated.body)}`);
+      const identity = await api('POST', `/admin/auth/accept/${newToken}`, { body: { password: `${email.split('@')[0]}-X9!` }, session: { cookie: '', csrfToken: '' } });
+      assert(identity.status === 400 && identity.body.rule === 'contains_identity', `a password holding the email must 400 contains_identity, got ${JSON.stringify(identity.body)}`);
+      const short = await api('POST', `/admin/auth/accept/${newToken}`, { body: { password: 'Short1!' }, session: { cookie: '', csrfToken: '' } });
+      assert(short.status === 400 && short.body.code === 'VALIDATION_FAILED', `under 10 characters must 400 VALIDATION_FAILED, got ${short.status}`);
+
+      const password = strongPassword();
+      const accepted = await api('POST', `/admin/auth/accept/${newToken}`, { body: { password }, session: { cookie: '', csrfToken: '' } });
+      assert(accepted.status === 200 || accepted.status === 201, `a refused password must leave the link usable, got ${accepted.status} ${JSON.stringify(accepted.body)}`);
+
+      const again = await api('POST', `/admin/users/${id}/resend-invite`);
+      assert(again.status === 409 && again.body.code === 'ALREADY_ACTIVE', `resend after acceptance must 409 ALREADY_ACTIVE, got ${again.status}`);
+
+      const session = await loginRetry(email, password);
+      const me = await api('GET', '/admin/me', { session });
+      assert(me.status === 200 && me.body.email === email && me.body.mustChangePassword === false, `the invitee must sign in, got ${me.status} ${JSON.stringify(me.body)}`);
+    } finally {
+      await api('DELETE', `/admin/users/${id}`);
+    }
+  });
+});
+
+test('doc 49 §5.4: password mode — a working account, user_created mail without the password, and every route but me/logout/change-password is 403 until the password is changed', async () => {
+  const email = `smoke-created-${Date.now()}@example.com`;
+  const password = strongPassword();
+  await withMailCapture(async () => {
+    const created = await api('POST', '/admin/users', { body: { mode: 'password', name: 'Doc Created', email: email.toUpperCase(), role: 'editor', password, notify: true } });
+    assert(created.status === 201, `create failed: ${created.status} ${JSON.stringify(created.body)}`);
+    assert(created.body.email === email && created.body.isLocked === false && created.body.mustChangePassword === true, `stored lowercase, unlocked, must change by default — got ${JSON.stringify(created.body)}`);
+    const id = created.body.id;
+    try {
+      const mail = await mailRow('user_created', email);
+      assert(mail.status === 'queued' || mail.status === 'failed', `user_created must be queued, got ${mail.status}`);
+      const { subject, text, html } = mail.payload ?? {};
+      assert(text?.includes('/admin/login') && html?.includes('/admin/login'), `the email must link to the sign-in page, got ${text}`);
+      assert(text.includes('Doc Created') && subject, 'the email is rendered with the name');
+      assert(html.includes('<div dir="rtl" lang="ar">') && html.includes('<div dir="ltr" lang="en">'), `the Arabic half must be RTL and the English half LTR, got ${html}`);
+      assert(!JSON.stringify(mail.payload).includes(password), 'the email must never contain the password');
+
+      const session = await loginRetry(email, password);
+      const me = await api('GET', '/admin/me', { session });
+      assert(me.status === 200 && me.body.mustChangePassword === true && me.body.csrfToken, `me must answer, with the flag and a CSRF token, got ${me.status} ${JSON.stringify(me.body)}`);
+      const blocked = await api('GET', '/admin/news', { session });
+      assert(blocked.status === 403 && blocked.body.code === 'PASSWORD_CHANGE_REQUIRED', `other routes must 403 PASSWORD_CHANGE_REQUIRED, got ${blocked.status} ${JSON.stringify(blocked.body)}`);
+      assert((await api('GET', '/admin/auth/sessions', { session })).status === 200, 'the session list stays reachable');
+
+      const weak = await api('PATCH', '/admin/auth/password', { session, body: { currentPassword: password, newPassword: 'Password-2026' } });
+      assert(weak.status === 400 && weak.body.code === 'WEAK_PASSWORD' && weak.body.rule === 'common' && weak.body.field === 'newPassword', `a common password must 400 WEAK_PASSWORD/common on newPassword, got ${weak.status} ${JSON.stringify(weak.body)}`);
+      const changed = await api('PATCH', '/admin/auth/password', { session, body: { currentPassword: password, newPassword: strongPassword() } });
+      assert(changed.status === 200, `change-password failed: ${changed.status} ${JSON.stringify(changed.body)}`);
+      const open = await api('GET', '/admin/news', { session });
+      assert(open.status === 200, `after the change the same session must reach other routes, got ${open.status}`);
+      assert((await api('GET', '/admin/me', { session })).body.mustChangePassword === false, 'the flag is cleared');
+    } finally {
+      await api('DELETE', `/admin/users/${id}`);
+    }
+  });
+});
+
+test("doc 49 §5.3: an admin sets another user's password — policy-checked, signs them out, kills open links; never their own", async () => {
+  const email = `smoke-set-${Date.now()}@example.com`;
+  const first = strongPassword();
+  const created = await api('POST', '/admin/users', { body: { mode: 'password', name: 'Doc Target', email, role: 'editor', password: first, mustChangePassword: false } });
+  assert(created.status === 201 && created.body.mustChangePassword === false, `create failed: ${created.status} ${JSON.stringify(created.body)}`);
+  const id = created.body.id;
+  try {
+    const session = await loginRetry(email, first);
+    assert((await api('GET', '/admin/news', { session })).status === 200, 'mustChangePassword:false gives a working account at once');
+
+    const rawReset = randomBytes(32).toString('base64url');
+    await withDb((conn) => conn.query("INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at) VALUES (?, 'reset', ?, NOW() + INTERVAL 1 HOUR)", [id, hashToken(rawReset)]));
+
+    const weak = await api('POST', `/admin/users/${id}/password`, { body: { password: 'qwerty-qwerty-123' } });
+    assert(weak.status === 400 && weak.body.code === 'WEAK_PASSWORD' && weak.body.rule === 'common', `a weak password must 400 WEAK_PASSWORD with its rule, got ${weak.status} ${JSON.stringify(weak.body)}`);
+    const me = (await api('GET', '/admin/me')).body;
+    const own = await api('POST', `/admin/users/${me.id}/password`, { body: { password: strongPassword() } });
+    assert(own.status === 403, `setting your own password here must 403, got ${own.status}`);
+
+    const next = strongPassword();
+    const set = await api('POST', `/admin/users/${id}/password`, { body: { password: next } });
+    assert(set.status === 200 && set.body.revokedSessions >= 1 && set.body.mustChangePassword === true, `set failed: ${set.status} ${JSON.stringify(set.body)}`);
+    assert((await api('GET', '/admin/me', { session })).status === 401, 'their old session must be signed out');
+    const reset = await api('POST', `/admin/auth/reset/${rawReset}`, { body: { password: strongPassword() }, session: { cookie: '', csrfToken: '' } });
+    assert(reset.status === 400, `an open reset link must be dead after an admin set, got ${reset.status}`);
+
+    const fresh = await loginRetry(email, next);
+    assert((await api('GET', '/admin/me', { session: fresh })).body.mustChangePassword === true, 'the new password must be changed at first sign-in (default)');
+  } finally {
+    await api('DELETE', `/admin/users/${id}`);
+  }
+});
+
+test('doc 49 §5.3: account guards — duplicate email (any case) is 409 EMAIL_TAKEN on both routes, an editor cannot create accounts, the last usable admin cannot lock themselves', async () => {
+  const email = `smoke-dup-${Date.now()}@example.com`;
+  const created = await api('POST', '/admin/users', { body: { mode: 'password', name: 'Doc Dup', email, role: 'editor', password: strongPassword() } });
+  assert(created.status === 201, `create failed: ${created.status}`);
+  try {
+    const dup = await api('POST', '/admin/users', { body: { mode: 'password', name: 'Doc Dup 2', email: email.toUpperCase(), role: 'editor', password: strongPassword() } });
+    assert(dup.status === 409 && dup.body.code === 'EMAIL_TAKEN' && dup.body.field === 'email', `a duplicate (other case) must 409 EMAIL_TAKEN, got ${dup.status} ${JSON.stringify(dup.body)}`);
+    const legacy = await api('POST', '/admin/auth/invite', { body: { email: email.replace('smoke', 'SMOKE'), name: 'Doc Dup 3', role: 'editor' } });
+    assert(legacy.status === 409 && legacy.body.code === 'EMAIL_TAKEN', `the legacy invite route must answer the same, got ${legacy.status} ${JSON.stringify(legacy.body)}`);
+  } finally {
+    await api('DELETE', `/admin/users/${created.body.id}`);
+  }
+
+  const editor = await editorSession().catch(() => null);
+  if (editor) {
+    const res = await api('POST', '/admin/users', { session: editor, body: { mode: 'invite', name: 'x', email: `smoke-ed-${Date.now()}@example.com`, role: 'editor' } });
+    assert(res.status === 403, `an editor must not create accounts, got ${res.status}`);
+  }
+
+  // An admin can't change their own role (403), so "demote the last admin"
+  // never reaches LAST_ADMIN through the API; locking yourself while you're
+  // the only usable admin is the reachable form of the same guard.
+  const me = (await api('GET', '/admin/me')).body;
+  const others = await withDb(async (conn) => (await conn.query("SELECT id FROM users WHERE role = 'admin' AND is_locked = 0 AND id <> ?", [me.id]))[0].map((r) => r.id));
+  try {
+    if (others.length) await withDb((conn) => conn.query('UPDATE users SET is_locked = 1 WHERE id IN (?)', [others]));
+    const lockSelf = await api('PATCH', `/admin/users/${me.id}`, { body: { isLocked: true } });
+    assert(lockSelf.status === 409 && lockSelf.body.code === 'LAST_ADMIN', `locking the last usable admin must 409 LAST_ADMIN, got ${lockSelf.status} ${JSON.stringify(lockSelf.body)}`);
+    const demote = await api('PATCH', `/admin/users/${me.id}`, { body: { role: 'editor' } });
+    assert(demote.status === 403, `changing your own role must 403, got ${demote.status}`);
+  } finally {
+    if (others.length) await withDb((conn) => conn.query('UPDATE users SET is_locked = 0 WHERE id IN (?)', [others]));
+  }
+});
+
+test('doc 49 §5.3: no password, hash or token reaches audit_log from the account routes', async () => {
+  const rows = await withDb(async (conn) => (await conn.query("SELECT id, entity_label AS label, diff FROM audit_log WHERE entity_type = 'users' AND id > ?", [doc49AuditFloor ?? 0]))[0]);
+  assert(rows.some((r) => r.label === 'Created (password)') && rows.some((r) => r.label === 'Password set by admin') && rows.some((r) => r.label === 'Invite resent'), `the account cases above must have been audited, got labels ${rows.map((r) => r.label)}`);
+  const forbiddenKeys = new Set(['password', 'passwordhash', 'newpassword', 'currentpassword', 'token', 'tokenhash']);
+  const walk = (value, where) => {
+    if (value && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) {
+        assert(!forbiddenKeys.has(k.toLowerCase()), `audit_log ${where} has a "${k}" key`);
+        walk(v, where);
+      }
+    } else if (typeof value === 'string') {
+      assert(!value.includes('$argon2'), `audit_log ${where} holds a hash`);
+      for (const secret of doc49Secrets) assert(!value.includes(secret), `audit_log ${where} holds a password`);
+    }
+  };
+  for (const r of rows) walk(typeof r.diff === 'string' ? JSON.parse(r.diff) : r.diff, `row ${r.id}`);
 });
 
 // ---------------------------------------------------------------------------

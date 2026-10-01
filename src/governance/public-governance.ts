@@ -4,7 +4,8 @@ import type { Meeting } from '../database/entities/meeting.entity.js';
 import type { MeetingAttachment } from '../database/entities/meeting-attachment.entity.js';
 import type { DocCategory, DocCategoryLayout } from '../database/entities/doc-category.entity.js';
 import type { Document } from '../database/entities/document.entity.js';
-import { toPublicAsset, type PublicMediaAsset } from '../media/public-media-asset.js';
+import { ApiProperty, ApiSchema } from '@nestjs/swagger';
+import { toPublicAsset, PublicMediaAssetSchema, type PublicMediaAsset } from '../media/public-media-asset.js';
 
 // B0-3: every governance read joins a MediaAsset relation (photoAsset,
 // minutesAsset, asset) and returned the whole entity wholesale — anonymous
@@ -45,8 +46,27 @@ export interface PublicBodyMember {
   roleEn: string | null;
   photoAsset: PublicMediaAsset | null;
   termFromYear: string | null;
+  /** Doc 49 §3: one-paragraph summary for the card. */
+  briefAr: string | null;
+  briefEn: string | null;
+  /** Public because the admin entered them on this member's record. */
+  phone: string | null;
+  email: string | null;
+  /** True when the member has a brief or a body — the web links the card to the profile page. */
+  hasProfile: boolean;
 }
 
+/** Doc 49 §3.3: the profile page — the card plus the rendered body and the body it belongs to. */
+export interface PublicBodyMemberDetail extends PublicBodyMember {
+  /** Sanitised HTML rendered from Markdown. */
+  bodyAr: string | null;
+  bodyEn: string | null;
+  governanceBody: { slug: string; nameAr: string; nameEn: string | null };
+}
+
+const hasText = (v: string | null | undefined): boolean => !!v && v.trim() !== '';
+
+/** The list stays light: `body` is never on it, only whether there is one. */
 export function toPublicBodyMember(member: BodyMember): PublicBodyMember {
   return {
     id: member.id,
@@ -57,7 +77,77 @@ export function toPublicBodyMember(member: BodyMember): PublicBodyMember {
     roleEn: member.roleEn,
     photoAsset: toPublicAsset(member.photoAsset),
     termFromYear: member.termFromYear,
+    briefAr: member.briefAr,
+    briefEn: member.briefEn,
+    phone: member.phone,
+    email: member.email,
+    hasProfile: [member.briefAr, member.briefEn, member.bodyAr, member.bodyEn].some(hasText),
   };
+}
+
+/** `render` is MarkdownService.render; `member.body` (the governance body relation) must be joined. */
+export function toPublicBodyMemberDetail(member: BodyMember & { body: GovernanceBody }, render: (md: string | null) => string): PublicBodyMemberDetail {
+  return {
+    ...toPublicBodyMember(member),
+    bodyAr: hasText(member.bodyAr) ? render(member.bodyAr) : null,
+    bodyEn: hasText(member.bodyEn) ? render(member.bodyEn) : null,
+    governanceBody: { slug: member.body.slug, nameAr: member.body.nameAr, nameEn: member.body.nameEn },
+  };
+}
+
+/*
+ * Doc 49: OpenAPI shapes for the member routes, listed as the API emits
+ * them before LocaleInterceptor collapses `xAr`/`xEn` into `x`.
+ */
+
+@ApiSchema({ name: 'PublicBodyMember' })
+export class PublicBodyMemberSchema implements PublicBodyMember {
+  @ApiProperty()
+  id: string;
+  @ApiProperty()
+  bodyId: string;
+  @ApiProperty()
+  nameAr: string;
+  @ApiProperty({ type: String, nullable: true })
+  nameEn: string | null;
+  @ApiProperty({ description: 'Job title.' })
+  roleAr: string;
+  @ApiProperty({ type: String, nullable: true })
+  roleEn: string | null;
+  @ApiProperty({ type: PublicMediaAssetSchema, nullable: true, description: 'Null: the web shows an initial avatar.' })
+  photoAsset: PublicMediaAsset | null;
+  @ApiProperty({ type: String, nullable: true })
+  termFromYear: string | null;
+  @ApiProperty({ type: String, nullable: true, maxLength: 600 })
+  briefAr: string | null;
+  @ApiProperty({ type: String, nullable: true, maxLength: 600 })
+  briefEn: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  phone: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  email: string | null;
+  @ApiProperty({ description: 'True when a brief or a body exists in either language.' })
+  hasProfile: boolean;
+}
+
+@ApiSchema({ name: 'PublicMemberBodyRef' })
+export class PublicMemberBodyRefSchema {
+  @ApiProperty()
+  slug: string;
+  @ApiProperty()
+  nameAr: string;
+  @ApiProperty({ type: String, nullable: true })
+  nameEn: string | null;
+}
+
+@ApiSchema({ name: 'PublicBodyMemberDetail' })
+export class PublicBodyMemberDetailSchema extends PublicBodyMemberSchema implements PublicBodyMemberDetail {
+  @ApiProperty({ type: String, nullable: true, description: 'Sanitised HTML rendered from Markdown.' })
+  bodyAr: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  bodyEn: string | null;
+  @ApiProperty({ type: PublicMemberBodyRefSchema })
+  governanceBody: { slug: string; nameAr: string; nameEn: string | null };
 }
 
 export interface PublicMeeting {

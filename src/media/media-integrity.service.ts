@@ -8,6 +8,8 @@ import type { Env } from '../config/env.js';
 import { CacheService } from '../cache/cache.service.js';
 import { MEDIA_INTEGRITY_TAG, MediaService, type AssetUsage } from './media.service.js';
 import type { LibraryItemType } from '../database/entities/library-item.entity.js';
+import type { ChannelType } from '../database/entities/channel.entity.js';
+import { storedChannelFailsRules } from '../channels/channel-icons.js';
 
 export interface MissingOriginal {
   id: string;
@@ -27,6 +29,8 @@ export interface CoverageReport {
   libraryWithoutCover: Record<LibraryItemType, string[]>;
   newsWithoutCover: string[];
   membersWithoutPhoto: string[];
+  /** Doc 49 §4.3: published channels saved before the URL rules that would fail them now — still served, fixed by an edit. */
+  channelsFailingUrlRules: string[];
 }
 
 interface FileReport {
@@ -82,10 +86,14 @@ export class MediaIntegrityService {
     );
     const libraryWithoutCover = Object.fromEntries(LIBRARY_TYPES.map((t) => [t, [] as string[]])) as Record<LibraryItemType, string[]>;
     for (const row of library) libraryWithoutCover[row.type]?.push(String(row.id));
+    const channels = await this.dataSource.query<{ id: string; type: ChannelType; value: string | null; url: string | null }[]>(
+      'SELECT id, type, value, url FROM channels WHERE is_published = 1 ORDER BY id',
+    );
     return {
       libraryWithoutCover,
       newsWithoutCover: await ids('SELECT id FROM posts WHERE is_published = 1 AND cover_asset_id IS NULL ORDER BY id'),
       membersWithoutPhoto: await ids('SELECT id FROM body_members WHERE is_published = 1 AND photo_asset_id IS NULL ORDER BY id'),
+      channelsFailingUrlRules: channels.filter(storedChannelFailsRules).map((c) => String(c.id)),
     };
   }
 
