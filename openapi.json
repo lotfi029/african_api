@@ -5114,6 +5114,48 @@
         ]
       }
     },
+    "/governance/members/{id}": {
+      "get": {
+        "operationId": "GovernanceController_member",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "preview",
+            "required": false,
+            "in": "query",
+            "description": "FR-G-05: a token from GET /admin/preview-token?collection=body_members, lets this show an unpublished member.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicBodyMemberDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or malformed id, or the member or its body is unpublished."
+          }
+        },
+        "tags": [
+          "Governance"
+        ]
+      }
+    },
     "/governance/bodies/{slug}/meetings": {
       "get": {
         "operationId": "GovernanceController_meetings",
@@ -5232,6 +5274,7 @@
             "name": "limit",
             "required": false,
             "in": "query",
+            "description": "Default 12, max 24.",
             "schema": {
               "type": "string"
             }
@@ -5247,7 +5290,38 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPostList"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "News"
+        ]
+      }
+    },
+    "/news/slugs": {
+      "get": {
+        "operationId": "NewsController_slugs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicPostSlug"
+                  }
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -5279,7 +5353,14 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPostDetail"
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -5813,7 +5894,8 @@
                 "posts",
                 "library_items",
                 "meetings",
-                "beneficiary_posts"
+                "beneficiary_posts",
+                "body_members"
               ],
               "type": "string"
             }
@@ -7276,6 +7358,35 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "briefAr": {
+            "type": "string",
+            "maxLength": 600,
+            "nullable": true
+          },
+          "briefEn": {
+            "type": "string",
+            "maxLength": 600,
+            "nullable": true
+          },
+          "bodyAr": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "bodyEn": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 190,
+            "nullable": true
           }
         },
         "required": [
@@ -7350,6 +7461,35 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "briefAr": {
+            "type": "string",
+            "maxLength": 600,
+            "nullable": true
+          },
+          "briefEn": {
+            "type": "string",
+            "maxLength": 600,
+            "nullable": true
+          },
+          "bodyAr": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "bodyEn": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 190,
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -8619,6 +8759,326 @@
           }
         },
         "additionalProperties": false
+      },
+      "PublicMemberBodyRef": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "slug",
+          "nameAr",
+          "nameEn"
+        ]
+      },
+      "PublicBodyMemberDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bodyId": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "roleAr": {
+            "type": "string",
+            "description": "Job title."
+          },
+          "roleEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "photoAsset": {
+            "nullable": true,
+            "description": "Null: the web shows an initial avatar.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          },
+          "termFromYear": {
+            "type": "string",
+            "nullable": true
+          },
+          "briefAr": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600
+          },
+          "briefEn": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasProfile": {
+            "type": "boolean",
+            "description": "True when a brief or a body exists in either language."
+          },
+          "bodyAr": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sanitised HTML rendered from Markdown."
+          },
+          "bodyEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "governanceBody": {
+            "$ref": "#/components/schemas/PublicMemberBodyRef"
+          }
+        },
+        "required": [
+          "id",
+          "bodyId",
+          "nameAr",
+          "nameEn",
+          "roleAr",
+          "roleEn",
+          "photoAsset",
+          "termFromYear",
+          "briefAr",
+          "briefEn",
+          "phone",
+          "email",
+          "hasProfile",
+          "bodyAr",
+          "bodyEn",
+          "governanceBody"
+        ]
+      },
+      "PublicPostListItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "titleAr": {
+            "type": "string"
+          },
+          "titleEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "excerptAr": {
+            "type": "string",
+            "nullable": true,
+            "description": "Falls back to the first 180 characters of the body as plain text when empty."
+          },
+          "excerptEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "bodyAr": {
+            "type": "string",
+            "nullable": true,
+            "deprecated": true,
+            "description": "Raw Markdown. Deprecated on the list: read the body from GET /news/{slug}. Removed in a later release."
+          },
+          "bodyEn": {
+            "type": "string",
+            "nullable": true,
+            "deprecated": true
+          },
+          "publishedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "coverAsset": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "titleAr",
+          "titleEn",
+          "excerptAr",
+          "excerptEn",
+          "bodyAr",
+          "bodyEn",
+          "publishedOn",
+          "coverAsset"
+        ]
+      },
+      "PublicPostList": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicPostListItem"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "data",
+          "total",
+          "page",
+          "limit"
+        ]
+      },
+      "PublicPostSlug": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "publishedOn": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "slug",
+          "publishedOn"
+        ]
+      },
+      "PublicPostNeighbour": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "titleAr": {
+            "type": "string"
+          },
+          "titleEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "slug",
+          "titleAr",
+          "titleEn"
+        ]
+      },
+      "PublicPostDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "titleAr": {
+            "type": "string"
+          },
+          "titleEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "excerptAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "excerptEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "bodyAr": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sanitised HTML rendered from Markdown."
+          },
+          "bodyEn": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sanitised HTML rendered from Markdown."
+          },
+          "publishedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "coverAsset": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          },
+          "prev": {
+            "nullable": true,
+            "description": "Next older published post (published_on DESC, id DESC); null at the end, or when this post has no published_on.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicPostNeighbour"
+              }
+            ]
+          },
+          "next": {
+            "nullable": true,
+            "description": "Next newer published post; null at the start.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicPostNeighbour"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "titleAr",
+          "titleEn",
+          "excerptAr",
+          "excerptEn",
+          "bodyAr",
+          "bodyEn",
+          "publishedOn",
+          "coverAsset",
+          "prev",
+          "next"
+        ]
       },
       "CreateLicenceDto": {
         "type": "object",

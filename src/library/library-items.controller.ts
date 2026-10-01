@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Logger, Param, Patch, Post, Req } from
 import { Throttle } from '@nestjs/throttler';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import { CrudController } from '../common/crud/crud.factory.js';
+import { CrudController, isHousekeepingPatch } from '../common/crud/crud.factory.js';
 import { CacheService } from '../cache/cache.service.js';
 import { MediaService, MAX_IMAGE_BYTES } from '../media/media.service.js';
 import { LibraryItem, type LibraryItemType, type ProviderSourceType } from '../database/entities/library-item.entity.js';
@@ -232,8 +232,13 @@ export class LibraryItemsController extends BaseLibraryItemsController {
       Object.assign(patch, await this.resolveSource(dto.sourceUrl, effectiveType, req.user!.id, dto.titleAr ?? current.titleAr));
     }
 
-    const merged = { ...current, ...patch };
-    patch.searchText = buildLibrarySearchText(merged as Parameters<typeof buildLibrarySearchText>[0]);
+    // Doc 49: a sort/unpublish-only PATCH changes no searchable text — and
+    // adding the derived field would stop the kernel recognising it as
+    // housekeeping (isHousekeepingPatch), so it would run the content rules.
+    if (!isHousekeepingPatch(dto as Record<string, unknown>)) {
+      const merged = { ...current, ...patch };
+      patch.searchText = buildLibrarySearchText(merged as Parameters<typeof buildLibrarySearchText>[0]);
+    }
 
     return super.update(id, patch, req);
   }

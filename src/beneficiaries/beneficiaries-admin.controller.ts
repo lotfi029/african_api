@@ -1,7 +1,7 @@
 import { Body, Controller, Param, Patch, Post as HttpPost, Req } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import { CrudController } from '../common/crud/crud.factory.js';
+import { CrudController, isHousekeepingPatch } from '../common/crud/crud.factory.js';
 import { CacheService } from '../cache/cache.service.js';
 import { BeneficiaryPost } from '../database/entities/beneficiary-post.entity.js';
 import { BeneficiaryPostAttachment } from '../database/entities/beneficiary-post-attachment.entity.js';
@@ -77,7 +77,8 @@ export class BeneficiariesAdminController extends BaseBeneficiariesController {
     }
     const current = await this.findOrNotFound(id);
     const willBePublished = dto.isPublished ?? current.isPublished;
-    if (willBePublished) {
+    // Doc 49: a sort-only PATCH is never blocked by the content rule.
+    if (willBePublished && !isHousekeepingPatch(dto as Record<string, unknown>)) {
       await this.assertPublishable(id, dto.bodyAr !== undefined ? dto.bodyAr : current.bodyAr);
     }
     return super.update(id, dto, req);

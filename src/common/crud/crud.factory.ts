@@ -93,6 +93,22 @@ export async function assertAltTextReady(dataSource: DataSource, dto: Record<str
 
 const publishBodySchema = z.object({ isPublished: z.boolean().optional() }).strict();
 
+export interface ValidateContext {
+  isCreate: boolean;
+  /** True on a create with `isPublished: true`, or an update whose DTO sets `isPublished: true`. */
+  publishing: boolean;
+}
+
+/**
+ * Doc 49: a PATCH that only unpublishes and/or moves a row must never be
+ * blocked by a content rule — an editor taking down a row that predates a
+ * newer rule (an old post with no cover) has to be able to.
+ */
+export function isHousekeepingPatch(dto: Record<string, unknown>): boolean {
+  const keys = Object.keys(dto);
+  return keys.length > 0 && keys.every((k) => k === 'sortOrder' || (k === 'isPublished' && dto[k] === false));
+}
+
 /**
  * A subclass that overrides `update()` (posts/products' slug, library_items'
  * resolver, meetings' quorum check) can build its own `ReorderDto` with the
@@ -136,6 +152,16 @@ export interface CrudFactoryOptions<E extends { id: string }> {
   label: (e: E) => string;
   /** Throws a PUBLISH_BLOCKED ProblemException when `e` isn't ready to publish. */
   publishRules?: (e: E) => void;
+  /**
+   * Doc 49: write-time rules that need the whole row, not just the DTO — a
+   * PATCH body is partial, so a rule keyed on `type` (channels) must see the
+   * merged entity. Runs in `create` (on the new row; `create` never runs
+   * `publishRules`, so a collection that wants a row created as published to
+   * pass them calls them from here) and in `update` (after the DTO is
+   * merged, before save). Skipped on a housekeeping PATCH — see
+   * `isHousekeepingPatch`.
+   */
+  validate?: (merged: E, dto: Record<string, unknown>, ctx: ValidateContext) => void | Promise<void>;
   /**
    * I-7: this entity's own public path (e.g. `/news/${e.slug}`), given
    * either its pre- or post-update state. When set, `update()` inserts a
@@ -298,8 +324,12 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
     }
 
     async create(@Body() dto: CreateDto, @Req() req: RequestContext): Promise<E> {
-      await assertAltTextReady(this.dataSource, dto as object as Record<string, unknown>);
+      const fields = dto as object as Record<string, unknown>;
+      await assertAltTextReady(this.dataSource, fields);
       const entity = this.repo.create(dto as object as E);
+      if (opts.validate) {
+        await opts.validate(entity, fields, { isCreate: true, publishing: fields.isPublished === true });
+      }
       const saved = await this.repo.save(entity);
       this.purge();
       req.auditContext = {
@@ -329,14 +359,20 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
     }
 
     async update(@Param('id') id: string, @Body() dto: UpdateDto, @Req() req: RequestContext): Promise<E> {
-      await assertAltTextReady(this.dataSource, dto as object as Record<string, unknown>);
+      const fields = dto as object as Record<string, unknown>;
+      await assertAltTextReady(this.dataSource, fields);
       const entity = await this.findOrNotFound(id);
       const before = { ...entity };
       Object.assign(entity, dto);
-      // I-4: an edit must not leave a published row in a state that would have
-      // failed its own publish check — mirrors the same guard in `publish()`.
-      if ((entity as unknown as { isPublished?: boolean }).isPublished && opts.publishRules) {
-        opts.publishRules(entity);
+      if (!isHousekeepingPatch(fields)) {
+        // I-4: an edit must not leave a published row in a state that would have
+        // failed its own publish check — mirrors the same guard in `publish()`.
+        if ((entity as unknown as { isPublished?: boolean }).isPublished && opts.publishRules) {
+          opts.publishRules(entity);
+        }
+        if (opts.validate) {
+          await opts.validate(entity, fields, { isCreate: false, publishing: fields.isPublished === true });
+        }
       }
       const saved = await this.saveWithRedirect(entity, before as E);
       this.purge();
