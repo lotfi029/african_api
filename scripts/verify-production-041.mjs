@@ -12,7 +12,7 @@
 // Credentials: the environment, else DOTENV_CONFIG_PATH, else
 // .env.production.local (scripts/lib/prod-env.mjs — never `.env`):
 //   DATABASE_URL                                 the remote MariaDB (mysql://user:pass@host:3306/db)
-//   API_ORIGIN                                   default https://api.darafrica.org
+//   API_ORIGIN                                   default https://api.africadawah.org
 //   PDF_CATEGORY_SLUGS                           default policies,governance,plans,reports
 //
 // Needs `npm run build` first (it reads the generated-column expression from
@@ -299,7 +299,7 @@ async function verifyPdfHeaders(origin, api) {
 
 async function main() {
   const envFile = loadProdEnv();
-  const origin = (process.env.API_ORIGIN ?? 'https://api.darafrica.org').replace(/\/+$/, '');
+  const origin = (process.env.API_ORIGIN ?? 'https://api.africadawah.org').replace(/\/+$/, '');
   console.log('verify-production-041 — read-only (SELECT / information_schema, HTTP GET)');
   console.log(`  credentials from: ${envFile ? path.relative(process.cwd(), envFile) || envFile : 'the environment only'}`);
 

@@ -6,7 +6,7 @@
 // THIS WRITES TO THE TARGET. It refuses to start unless all of these are set
 // (environment, DOTENV_CONFIG_PATH, or .env.production.local — never .env):
 //   CONFIRM_PROD_WRITE=yes
-//   API_ORIGIN        e.g. https://api.darafrica.org
+//   API_ORIGIN        e.g. https://api.africadawah.org
 //   ADMIN_EMAIL / ADMIN_PASSWORD   an ADMIN account (post and media deletion are admin-only)
 // then prints the target and waits 5 seconds (Ctrl-C to abort).
 //

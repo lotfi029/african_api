@@ -89,7 +89,7 @@ $ npm run test:cov
 ## Deployment
 
 The API is deployed to Hostinger Node.js hosting at
-`api.darafrica.org`, from branch `main` via Git auto-deployment — a merge to
+`api.africadawah.org`, from branch `main` via Git auto-deployment — a merge to
 `main` is a release.
 
 Read **[DEPLOYMENT-HOSTINGER.md](DEPLOYMENT-HOSTINGER.md)** before touching a
