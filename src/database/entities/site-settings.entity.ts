@@ -3,6 +3,7 @@ import { User } from './user.entity.js';
 import type { ProviderSourceType } from './library-item.entity.js';
 
 export type MapProvider = 'osm' | 'google';
+export type PartnersHomeStyle = 'logos' | 'cards';
 
 /** Singleton (CHECK id = 1) — the seed inserts the row; the service does UPDATE, never INSERT (trap 5). */
 @Entity('site_settings')
@@ -101,6 +102,21 @@ export class SiteSettings {
 
   @Column({ name: 'donate_note_en', type: 'text', nullable: true })
   donateNoteEn: string | null;
+
+  /** Doc 51 §3.1: how many partners /home shows (1–24). */
+  @Column({ name: 'partners_home_limit', type: 'tinyint', unsigned: true, default: 8 })
+  partnersHomeLimit: number;
+
+  /** Doc 51 §3.1: how the web draws /home's partners section. */
+  @Column({ name: 'partners_home_style', type: 'enum', enum: ['logos', 'cards'] as PartnersHomeStyle[], default: 'cards' })
+  partnersHomeStyle: PartnersHomeStyle;
+
+  /** Doc 51 §3.4: the partners page intro — Markdown, rendered on GET /partners. */
+  @Column({ name: 'partners_page_intro_ar', type: 'text', nullable: true })
+  partnersPageIntroAr: string | null;
+
+  @Column({ name: 'partners_page_intro_en', type: 'text', nullable: true })
+  partnersPageIntroEn: string | null;
 
   @Column({ name: 'updated_by', type: 'bigint', unsigned: true, nullable: true })
   updatedBy: string | null;

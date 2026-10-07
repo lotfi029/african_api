@@ -31,6 +31,8 @@ export interface CoverageReport {
   membersWithoutPhoto: string[];
   /** Doc 51 §2: published members with no brief in either language — every member has a profile page now, so these read thin. */
   membersWithoutBrief: string[];
+  /** Doc 51 §3 (D5): published partners shown on /home with no logo — saved before migration 015, refused on their next edit until a logo is added or show-on-home is turned off. */
+  partnersOnHomeWithoutLogo: string[];
   /** Doc 49 §4.3: published channels saved before the URL rules that would fail them now — still served, fixed by an edit. */
   channelsFailingUrlRules: string[];
 }
@@ -98,6 +100,7 @@ export class MediaIntegrityService {
       membersWithoutBrief: await ids(
         "SELECT id FROM body_members WHERE is_published = 1 AND COALESCE(TRIM(brief_ar), '') = '' AND COALESCE(TRIM(brief_en), '') = '' ORDER BY id",
       ),
+      partnersOnHomeWithoutLogo: await ids('SELECT id FROM partners WHERE is_published = 1 AND show_on_home = 1 AND logo_asset_id IS NULL ORDER BY id'),
       channelsFailingUrlRules: channels.filter(storedChannelFailsRules).map((c) => String(c.id)),
     };
   }

@@ -22,12 +22,14 @@ import { CacheService } from '../cache/cache.service.js';
  * (governance, home), posts (home, news), products/partners/channels/stats/
  * about-items (home), and the hand-written meeting-attachments controller
  * (governance), beneficiary posts and their attachments (beneficiaries, home),
- * and licences (licensing — doc 45 §E2). Tagging the memo with all six
+ * and licences (licensing — doc 45 §E2). `partners` (doc 51 §3) is here
+ * because GET /partners and /partners/:slug serve a logo's alt text and
+ * preview state, so an edit to either must purge them too. Tagging the memo with all of these
  * therefore covers every one of the twelve FK owners `isPubliclyReadable`'s query itself enumerates —
  * whichever owning row's publish state actually changed, one of its
  * collection's existing purge points invalidates this memo for free.
  */
-export const ASSET_PUBLIC_MEMO_TAGS = ['home', 'news', 'governance', 'library', 'beneficiaries', 'licensing'];
+export const ASSET_PUBLIC_MEMO_TAGS = ['home', 'news', 'governance', 'library', 'beneficiaries', 'licensing', 'partners'];
 
 /**
  * Doc 45 §B3: the storage integrity report's cache tag. Every write that

@@ -1,0 +1,146 @@
+-- =====================================================================
+-- darafrica-production-015.sql
+--
+-- Production update for partner pages and the placement dashboard (doc 51
+-- §3, PR G). Import through Hostinger's phpMyAdmin (`npm run migrate`
+-- cannot run on Hostinger shared hosting, and refuses a remote host since
+-- doc 43).
+--
+-- Contents, from migrations/:
+--   015_partner_pages.sql   (partners.url clean-up; partners.slug, body_*,
+--   show_on_home, show_on_page, home_sort_order, brief widened to 600;
+--   site_settings.partners_home_limit/_style/_page_intro_*)
+-- with these changes: ADD COLUMN IF NOT EXISTS (production is MariaDB 11.8;
+-- MySQL 8 lacks it, which is why the migration itself doesn't use it), and
+-- the unique key and the index added in separate, guarded steps (below).
+-- Plus the schema_migrations row scripts/migrate.mjs would have written.
+-- (migrations/dev/015b_dev_partner_pages.sql is local sample data only —
+-- never imported here.)
+--
+-- Needs 014 first (darafrica-production-014.sql).
+--
+-- ORDER OF DEPLOY: import this file BEFORE the API that needs it (API PR
+-- feat/partner-pages). The new API selects partners.slug and the placement
+-- columns on every /home read, so started first /home fails with "Unknown
+-- column". The change is additive for the API running now: it never reads
+-- the new columns, and every existing partner keeps showing (both flags
+-- default to 1, home_sort_order copies sort_order).
+--
+-- PARTNERS.URL IS REWRITTEN: from this release the API only accepts an
+-- http(s) URL, and the admin form re-sends the URL on every save — so a
+-- stored "www.example.org" would make that partner impossible to edit.
+-- Query (b) below lists every value the clean-up touches; note them first.
+--   blank                               → NULL
+--   bare host, e.g. www.example.org     → https://www.example.org
+--   anything else not http(s)           → NULL (re-enter it in the admin)
+--
+-- AFTER THE API IS DEPLOYED: run, once, from the API checkout with the
+-- production env (.env.production.local):
+--   node scripts/backfill-partner-slugs.mjs --prod
+-- It rewrites the placeholder `partner-<id>` slugs to name-based ones
+-- (English name, else `partner-<id>` stays). Then purge the cache
+-- (admin → Ops → Cache).
+--
+-- RE-RUNNABLE: the URL clean-up only touches values that still need it;
+-- IF NOT EXISTS skips the columns once added; MODIFY sets fixed types;
+-- both backfills only touch rows whose slug is still NULL (so a re-run
+-- never overwrites a dashboard reorder of the landing page — the one
+-- difference from the migration, which runs exactly once); the key and the
+-- index are added only if information_schema doesn't list them; the
+-- bookkeeping row is INSERT IGNORE.
+--
+-- NOTE: the key/index guard (information_schema + PREPARE) is the pattern
+-- darafrica-production-014.sql introduced. This file has been checked by
+-- eye; the guarded steps and the URL clean-up were run on MySQL 8 locally.
+--
+-- BEFORE IMPORTING — read-only:
+--   SELECT VERSION();                                                   -- (a) MariaDB (11.8 expected)
+--   SELECT id, name_ar, url FROM partners
+--    WHERE url IS NOT NULL AND (TRIM(url) = '' OR url NOT REGEXP '^https?://' OR url REGEXP '[[:space:]]');  -- (b) URLs the clean-up changes
+--   SELECT id, name_ar FROM partners WHERE is_published = 1 AND logo_asset_id IS NULL;   -- (c) see note below
+--   SHOW COLUMNS FROM partners WHERE Field IN ('slug','body_ar','body_en','show_on_home','show_on_page','home_sort_order');  -- (d)
+--   SHOW COLUMNS FROM site_settings LIKE 'partners_%';                  -- (e)
+--   SELECT version FROM schema_migrations WHERE version = '015_partner_pages.sql';  -- (f)
+--
+-- Then:
+--   (a) not MariaDB                                     → stop: IF NOT EXISTS is MariaDB syntax
+--   (d) 6 rows, (e) 4 rows and (f) 1 row                → nothing to do
+--   otherwise                                           → import the whole file
+--
+--   (c) lists published partners with no logo. They stay on the landing
+--   page after this import (show_on_home defaults to 1), but from this
+--   release the API refuses to save a partner shown on the landing page
+--   without a logo (doc 51 D5). Give each a logo, or untick "show on the
+--   landing page", the next time it is edited.
+--
+-- AFTER IMPORTING — verify:
+--   SELECT id, slug, url, show_on_home, show_on_page, home_sort_order, sort_order FROM partners ORDER BY id;
+--     -- every slug is partner-<id>; home_sort_order = sort_order; no url without http(s)://
+--   SHOW INDEX FROM partners WHERE Key_name IN ('uq_partners_slug','ix_partners_home');  -- 1 + 3 rows
+--   SELECT partners_home_limit, partners_home_style FROM site_settings;  -- 8, cards
+--   SELECT version FROM schema_migrations WHERE version = '015_partner_pages.sql';  -- 1 row
+-- =====================================================================
+
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- migrations/015_partner_pages.sql (ADD COLUMN IF NOT EXISTS; the key and
+-- the index moved to the guarded steps below)
+-- ---------------------------------------------------------------------
+UPDATE partners SET url = NULL WHERE url IS NOT NULL AND TRIM(url) = '';
+UPDATE partners SET url = TRIM(url) WHERE url IS NOT NULL AND url <> TRIM(url);
+UPDATE partners SET url = CONCAT('https://', url)
+ WHERE url IS NOT NULL
+   AND url NOT REGEXP '^[a-z][a-z0-9+.-]*:'
+   AND url REGEXP '^[a-z0-9-]+([.][a-z0-9-]+)*[.][a-z]{2,}([/?#].*)?$'
+   AND CHAR_LENGTH(url) <= 247;
+UPDATE partners SET url = NULL
+ WHERE url IS NOT NULL AND (url NOT REGEXP '^https?://[^/?#[:space:]]+' OR url REGEXP '[[:space:]]');
+
+ALTER TABLE partners
+  ADD COLUMN IF NOT EXISTS slug            VARCHAR(191) NULL AFTER id,
+  MODIFY COLUMN brief_ar                   VARCHAR(600) NULL,
+  MODIFY COLUMN brief_en                   VARCHAR(600) NULL,
+  ADD COLUMN IF NOT EXISTS body_ar         MEDIUMTEXT   NULL AFTER brief_en,
+  ADD COLUMN IF NOT EXISTS body_en         MEDIUMTEXT   NULL AFTER body_ar,
+  ADD COLUMN IF NOT EXISTS show_on_home    TINYINT(1)   NOT NULL DEFAULT 1 AFTER url,
+  ADD COLUMN IF NOT EXISTS show_on_page    TINYINT(1)   NOT NULL DEFAULT 1 AFTER show_on_home,
+  ADD COLUMN IF NOT EXISTS home_sort_order INT          NOT NULL DEFAULT 0 AFTER show_on_page;
+
+-- Only rows still without a slug, i.e. the first import: a re-run after the
+-- dashboard has reordered the landing page must not copy sort_order over it.
+UPDATE partners SET home_sort_order = sort_order WHERE slug IS NULL;
+UPDATE partners SET slug = CONCAT('partner-', id) WHERE slug IS NULL;
+
+ALTER TABLE partners MODIFY COLUMN slug VARCHAR(191) NOT NULL;
+
+ALTER TABLE site_settings
+  ADD COLUMN IF NOT EXISTS partners_home_limit    TINYINT UNSIGNED       NOT NULL DEFAULT 8,
+  ADD COLUMN IF NOT EXISTS partners_home_style    ENUM('logos','cards')  NOT NULL DEFAULT 'cards',
+  ADD COLUMN IF NOT EXISTS partners_page_intro_ar TEXT NULL,
+  ADD COLUMN IF NOT EXISTS partners_page_intro_en TEXT NULL;
+
+-- ---------------------------------------------------------------------
+-- Unique key and index, each added only if absent (so a re-run doesn't
+-- fail on a duplicate key name).
+-- ---------------------------------------------------------------------
+SET @has_key := (
+  SELECT COUNT(*) FROM information_schema.STATISTICS
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'partners' AND INDEX_NAME = 'uq_partners_slug');
+SET @sql := IF(@has_key = 0, 'ALTER TABLE partners ADD UNIQUE KEY uq_partners_slug (slug)', 'DO 0');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @has_index := (
+  SELECT COUNT(*) FROM information_schema.STATISTICS
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'partners' AND INDEX_NAME = 'ix_partners_home');
+SET @sql := IF(@has_index = 0, 'ALTER TABLE partners ADD INDEX ix_partners_home (is_published, show_on_home, home_sort_order)', 'DO 0');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- ---------------------------------------------------------------------
+-- Bookkeeping
+-- ---------------------------------------------------------------------
+INSERT IGNORE INTO schema_migrations (version) VALUES ('015_partner_pages.sql');
