@@ -2,10 +2,14 @@
 -- Reference content for every environment (12-database.md §4). No media_assets are seeded here.
 
 INSERT INTO doc_categories (slug, name_ar, name_en, layout, is_published, sort_order) VALUES
-  ('policies', 'اللوائح والسياسات', 'Regulations & policies', 'by_order', 1, 3),
-  ('governance', 'حوكمة', 'Governance', 'by_order', 1, 4),
-  ('plans', 'الخطط التشغيلية', 'Operating plans', 'by_year', 1, 1),
-  ('reports', 'التقارير السنوية', 'Annual reports', 'by_year', 1, 2);
+  ('policies', 'السياسات', 'Policies', 'by_order', 1, 5),
+  ('governance', 'حوكمة', 'Governance', 'by_order', 1, 8),
+  ('plans', 'الخطة التشغيلية', 'Operating plan', 'by_year', 1, 1),
+  ('reports', 'التقارير السنوية', 'Annual reports', 'by_year', 1, 4),
+  ('financial-reports', 'التقارير المالية', 'Financial reports', 'by_year', 1, 3),
+  ('strategic-plans', 'الخطة الاستراتيجية', 'Strategic plan', 'by_year', 1, 2),
+  ('regulations', 'اللوائح', 'Regulations', 'by_order', 1, 6),
+  ('committees', 'اللجان', 'Committees', 'by_order', 1, 7);
 
 INSERT INTO documents (category_id, title_ar, title_en, year, version, effective_on, asset_id, download_count, is_published, sort_order) VALUES
   ((SELECT id FROM doc_categories WHERE slug = 'governance'), 'اللائحة الأساسية', 'Articles of association', NULL, NULL, NULL, NULL, 0, 1, 1),

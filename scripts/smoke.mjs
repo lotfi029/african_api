@@ -3276,6 +3276,139 @@ test('doc 49 §5.3: no password, hash or token reaches audit_log from the accoun
 });
 
 // ---------------------------------------------------------------------------
+// Doc 51 — General Assembly hub + document pages (PR E, migration 014)
+
+const DOC51_PAGE_ORDER = ['plans', 'strategic-plans', 'financial-reports', 'reports', 'policies', 'regulations', 'committees', 'governance'];
+
+test('doc 51 §1.3: GET /governance/bodies/:slug — intro rendered and sanitised, cover, counts, first 8 members, latest 3 meetings', async () => {
+  await withGovernanceBody(async (gb) => {
+    const bare = await uploadTinyPng();
+    const noAlt = await api('PATCH', `/admin/bodies/${gb.id}`, { body: { coverAssetId: bare.id } });
+    assert(noAlt.status === 409 && noAlt.body.code === 'ALT_TEXT_REQUIRED', `a cover without alt text must be refused, got ${noAlt.status} ${JSON.stringify(noAlt.body)}`);
+
+    const cover = await uploadAltImage();
+    const patched = await api('PATCH', `/admin/bodies/${gb.id}`, {
+      body: { coverAssetId: cover.id, introAr: '## عن الجمعية\n\nنص **مهم** <script>alert(1)</script>', introEn: '   ' },
+    });
+    assert(patched.status === 200 && patched.body.introEn === null, `intro save failed, or a blank intro was not stored as null: ${patched.status} ${JSON.stringify(patched.body)}`);
+
+    for (let i = 1; i <= 9; i++) {
+      const m = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: `عضو ${i}`, roleAr: 'عضو', sortOrder: i, isPublished: true } });
+      assert(m.status === 201, `member ${i} create failed: ${m.status}`);
+    }
+    const hidden = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'مسودة', roleAr: 'عضو', sortOrder: 0, isPublished: false } });
+    assert(hidden.status === 201, `draft member create failed: ${hidden.status}`);
+    // Meetings RESTRICT their body's delete (fk_meetings_body), so they are
+    // removed here, before withGovernanceBody deletes the body.
+    const meetingIds = [];
+    try {
+      for (const [no, heldOn, isPublished] of [[1, '2021-01-10', true], [2, '2022-01-10', true], [3, '2023-01-10', true], [4, '2024-01-10', true], [5, '2025-01-10', false]]) {
+        const mt = await api('POST', '/admin/meetings', { body: { bodyId: gb.id, meetingNo: no, titleAr: `اجتماع ${no}`, heldOn, isPublished } });
+        assert(mt.status === 201, `meeting ${no} create failed: ${mt.status} ${JSON.stringify(mt.body)}`);
+        meetingIds.push(mt.body.id);
+      }
+      await checkHub(gb, cover);
+    } finally {
+      for (const id of meetingIds) await api('DELETE', `/admin/meetings/${id}`);
+    }
+  });
+});
+
+/** The hub assertions for the case above, run while its meetings exist. */
+async function checkHub(gb, cover) {
+  const res = await fetch(`${BASE}/governance/bodies/${gb.slug}?lang=ar`);
+  assert(res.status === 200, `hub failed: ${res.status}`);
+  assert(res.headers.get('cache-control')?.includes('public'), `the hub is a cached public route, got ${res.headers.get('cache-control')}`);
+  const hub = await res.json();
+  assert(hub.body.slug === gb.slug && hub.body.name === 'هيئة اختبار', `the hub names its body, got ${JSON.stringify(hub.body)}`);
+  assert(hub.body.intro.includes('<strong>مهم</strong>') && !hub.body.intro.includes('<script'), `the intro must be rendered and sanitised, got ${hub.body.intro}`);
+  assert(hub.body.coverAsset?.publicId === cover.publicId && !('storageKey' in hub.body.coverAsset), `the cover goes through toPublicAsset, got ${JSON.stringify(hub.body.coverAsset)}`);
+  assert(hub.counts.members === 9 && hub.counts.meetings === 4, `counts are published rows only, got ${JSON.stringify(hub.counts)}`);
+  assert(hub.members.length === 8 && hub.members.map((m) => m.name).join() === [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `عضو ${i}`).join(), `the first 8 published members by sortOrder, got ${hub.members.map((m) => m.name)}`);
+  assert(hub.meetings.map((m) => m.heldOn).join() === '2024-01-10,2023-01-10,2022-01-10', `the latest 3 published meetings, got ${hub.meetings.map((m) => m.heldOn)}`);
+
+  const en = await fetch(`${BASE}/governance/bodies/${gb.slug}?lang=en`).then((r) => r.json());
+  assert(en.body.intro === hub.body.intro, 'an empty English intro falls back to the Arabic one');
+
+  // An edit purges the cached hub.
+  await api('PATCH', `/admin/bodies/${gb.id}`, { body: { introAr: 'نص جديد' } });
+  const edited = await fetch(`${BASE}/governance/bodies/${gb.slug}?lang=ar`).then((r) => r.json());
+  assert(edited.body.intro.includes('نص جديد'), `an edit must purge the cached hub, got ${edited.body.intro}`);
+}
+
+test('doc 51 §1.3: GET /governance/bodies/:slug 404s for an unpublished body, an unknown slug and a malformed slug', async () => {
+  await withGovernanceBody(
+    async (gb) => {
+      const res = await fetch(`${BASE}/governance/bodies/${gb.slug}`);
+      assert(res.status === 404, `an unpublished body must 404, got ${res.status}`);
+    },
+    { isPublished: false },
+  );
+  assert((await fetch(`${BASE}/governance/bodies/no-such-body-${Date.now()}`)).status === 404, 'an unknown slug must 404');
+  for (const bad of ['BAD_slug!', 'a--b', '-a', 'a'.repeat(192), "x'or'1"]) {
+    const res = await fetch(`${BASE}/governance/bodies/${encodeURIComponent(bad)}`);
+    assert(res.status === 404, `a malformed slug (${bad.slice(0, 20)}) must 404, got ${res.status}`);
+    assert((await res.json()).code === 'NOT_FOUND', 'a malformed slug is a problem-details 404');
+  }
+  const assembly = await fetch(`${BASE}/governance/bodies/assembly`);
+  assert(assembly.status === 200, `the seeded assembly hub must be served, got ${assembly.status}`);
+});
+
+test('doc 51 §1.1/§1.3: the eight docs pages — /governance/categories in page order with published counts matching /home; each new page is served; policies renamed', async () => {
+  const cats = await fetch(`${BASE}/governance/categories?lang=ar`).then((r) => r.json());
+  assert(Array.isArray(cats), `categories must be an array, got ${JSON.stringify(cats)}`);
+  const ours = cats.filter((c) => DOC51_PAGE_ORDER.includes(c.slug));
+  assert(ours.map((c) => c.slug).join() === DOC51_PAGE_ORDER.join(), `page order, got ${ours.map((c) => c.slug)}`);
+  assert(ours.every((c) => Object.keys(c).sort().join() === 'count,layout,name,slug'), `each entry is {slug,name,layout,count}, got ${JSON.stringify(ours[0])}`);
+  const layout = Object.fromEntries(ours.map((c) => [c.slug, c.layout]));
+  assert(layout['strategic-plans'] === 'by_year' && layout['financial-reports'] === 'by_year' && layout.regulations === 'by_order' && layout.committees === 'by_order', `new layouts (D3: strategic plan by year), got ${JSON.stringify(layout)}`);
+  assert(ours.find((c) => c.slug === 'policies').name === 'السياسات' && ours.find((c) => c.slug === 'plans').name === 'الخطة التشغيلية', 'policies and plans are renamed');
+  const policiesEn = (await fetch(`${BASE}/governance/categories?lang=en`).then((r) => r.json())).find((c) => c.slug === 'policies');
+  assert(policiesEn.name === 'Policies', `policies in English, got ${policiesEn.name}`);
+
+  const home = await fetch(`${BASE}/home`).then((r) => r.json());
+  for (const c of ours) {
+    assert(home.governance.documents.byCategory[c.slug] === c.count, `${c.slug}: /governance/categories says ${c.count}, /home says ${home.governance.documents.byCategory[c.slug]}`);
+  }
+
+  for (const slug of ['financial-reports', 'strategic-plans', 'regulations', 'committees']) {
+    const res = await fetch(`${BASE}/governance/documents/${slug}`);
+    assert(res.status === 200, `GET /governance/documents/${slug} failed: ${res.status}`);
+    const page = await res.json();
+    assert(page.category.slug === slug && page.category.layout === layout[slug], `${slug} is served with its layout, got ${JSON.stringify(page.category)}`);
+  }
+
+  // A published document counts at once (purged); a draft never does.
+  const committeesId = (await api('GET', '/admin/doc-categories?limit=100')).body.data.find((c) => c.slug === 'committees').id;
+  const before = ours.find((c) => c.slug === 'committees').count;
+  const live = await api('POST', '/admin/documents', { body: { categoryId: committeesId, titleAr: uniqueTitle('لجنة'), isPublished: true } });
+  const draft = await api('POST', '/admin/documents', { body: { categoryId: committeesId, titleAr: uniqueTitle('مسودة'), isPublished: false } });
+  try {
+    assert(live.status === 201 && draft.status === 201, `document create failed: ${live.status} ${draft.status}`);
+    const after = (await fetch(`${BASE}/governance/categories`).then((r) => r.json())).find((c) => c.slug === 'committees').count;
+    assert(after === before + 1, `a new published document must count (and the draft must not), ${before} → ${after}`);
+  } finally {
+    await api('DELETE', `/admin/documents/${live.body.id}`);
+    await api('DELETE', `/admin/documents/${draft.body.id}`);
+  }
+});
+
+test('doc 51 §1.4: GET /admin/overview lists documentsByCategory for every category, drafts included', async () => {
+  const cats = (await api('GET', '/admin/doc-categories?limit=100')).body.data;
+  const regulations = cats.find((c) => c.slug === 'regulations');
+  const before = (await api('GET', '/admin/overview')).body.documentsByCategory;
+  for (const slug of DOC51_PAGE_ORDER) assert(typeof before[slug] === 'number', `documentsByCategory must list ${slug}, got ${JSON.stringify(before)}`);
+  const draft = await api('POST', '/admin/documents', { body: { categoryId: regulations.id, titleAr: uniqueTitle('لائحة'), isPublished: false } });
+  try {
+    assert(draft.status === 201, `document create failed: ${draft.status}`);
+    const after = (await api('GET', '/admin/overview')).body.documentsByCategory;
+    assert(after.regulations === before.regulations + 1, `a draft counts on the admin screen, ${before.regulations} → ${after.regulations}`);
+  } finally {
+    await api('DELETE', `/admin/documents/${draft.body.id}`);
+  }
+});
+
+// ---------------------------------------------------------------------------
 
 // Doc 43 T1: withDb() writes and deletes rows directly (auth_tokens,
 // redirects, …), so the database behind it must be a local one. The API is
