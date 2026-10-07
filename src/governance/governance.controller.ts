@@ -35,6 +35,8 @@ import {
   toPublicDocCategoryItem,
   PublicBodyHubSchema,
   PublicDocCategoryItemSchema,
+  PublicMemberSitemapEntrySchema,
+  type PublicMemberSitemapEntry,
   type PublicBodyHub,
   type PublicDocCategoryItem,
 } from './public-governance.js';
@@ -164,6 +166,31 @@ export class GovernanceController {
       take: limit,
     });
     return { body: toPublicGovernanceBody(body), members: members.map(toPublicBodyMember), total, page, limit };
+  }
+
+  /**
+   * Doc 51 §2: every member profile page, for the web's sitemap.xml — a
+   * member counts only while both it and its body are published, the same
+   * rule as GET /governance/members/:id without a preview token.
+   */
+  @ApiOkResponse({ type: [PublicMemberSitemapEntrySchema] })
+  @Public()
+  @Get('member-ids')
+  @UseInterceptors(CacheInterceptor)
+  @CacheTags('governance')
+  @CacheKeyParams()
+  async memberIds(): Promise<PublicMemberSitemapEntry[]> {
+    const rows: { id: string; bodySlug: string; updatedAt: Date }[] = await this.memberRepo
+      .createQueryBuilder('m')
+      .innerJoin('m.body', 'b')
+      .select('m.id', 'id')
+      .addSelect('b.slug', 'bodySlug')
+      .addSelect('m.updatedAt', 'updatedAt')
+      .where('m.isPublished = true')
+      .andWhere('b.isPublished = true')
+      .orderBy('m.id', 'ASC')
+      .getRawMany();
+    return rows.map((r) => ({ id: String(r.id), bodySlug: r.bodySlug, updatedAt: new Date(r.updatedAt) }));
   }
 
   /**

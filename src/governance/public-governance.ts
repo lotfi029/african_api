@@ -82,8 +82,13 @@ export interface PublicBodyMember {
   /** Public because the admin entered them on this member's record. */
   phone: string | null;
   email: string | null;
-  /** True when the member has a brief or a body — the web links the card to the profile page. */
-  hasProfile: boolean;
+  /**
+   * Doc 51 §2: always true — every member has a profile page now. Kept on
+   * the wire for one release so the live web keeps linking cards; dropped
+   * once web PR F is live.
+   * @deprecated
+   */
+  hasProfile: true;
 }
 
 /** Doc 49 §3.3: the profile page — the card plus the rendered body and the body it belongs to. */
@@ -109,7 +114,7 @@ export function toPublicBodyMember(member: BodyMember): PublicBodyMember {
     briefEn: member.briefEn,
     phone: member.phone,
     email: member.email,
-    hasProfile: [member.briefAr, member.briefEn, member.bodyAr, member.bodyEn].some(hasText),
+    hasProfile: true,
   };
 }
 
@@ -154,8 +159,8 @@ export class PublicBodyMemberSchema implements PublicBodyMember {
   phone: string | null;
   @ApiProperty({ type: String, nullable: true })
   email: string | null;
-  @ApiProperty({ description: 'True when a brief or a body exists in either language.' })
-  hasProfile: boolean;
+  @ApiProperty({ type: Boolean, deprecated: true, description: 'Doc 51 §2: always true — every member has a profile page. Dropped in a later release.' })
+  hasProfile: true;
 }
 
 @ApiSchema({ name: 'PublicMemberBodyRef' })
@@ -312,6 +317,23 @@ export function toPublicDocument(document: Document): PublicDocument {
     downloadCount: document.downloadCount,
     sortOrder: document.sortOrder,
   };
+}
+
+/** Doc 51 §2: GET /governance/member-ids — one entry per profile page, for sitemap.xml. */
+export interface PublicMemberSitemapEntry {
+  id: string;
+  bodySlug: string;
+  updatedAt: Date;
+}
+
+@ApiSchema({ name: 'PublicMemberSitemapEntry' })
+export class PublicMemberSitemapEntrySchema implements PublicMemberSitemapEntry {
+  @ApiProperty()
+  id: string;
+  @ApiProperty({ description: 'The governance body the member belongs to (assembly | board).' })
+  bodySlug: string;
+  @ApiProperty({ type: String, format: 'date-time' })
+  updatedAt: Date;
 }
 
 /*
