@@ -3546,6 +3546,16 @@ test('doc 51 §3.3: partner slugs — generated from the English name, -2 on a c
     }
     const renamed = await api('PATCH', `/admin/partners/${second.body.id}`, { body: { slug: `${first.body.slug}-renamed` } });
     assert(renamed.status === 200 && renamed.body.slug === `${first.body.slug}-renamed`, `a free slug is accepted, got ${renamed.status}`);
+    // AFRICA-FIX 1.2a: the admin form sends the slug as typed; surrounding spaces are trimmed, not refused.
+    const spaced = await api('PATCH', `/admin/partners/${second.body.id}`, { body: { slug: `  ${first.body.slug}-spaced ` } });
+    assert(spaced.status === 200 && spaced.body.slug === `${first.body.slug}-spaced`, `a slug with surrounding spaces is trimmed, got ${spaced.status} ${spaced.body.slug}`);
+    // AFRICA-FIX 1.2b: the admin partners and members screens load the whole set with limit=200.
+    for (const collection of ['partners', 'members']) {
+      const page = await api('GET', `/admin/${collection}?limit=200`);
+      assert(page.status === 200 && page.body.limit === 200, `/admin/${collection}?limit=200 must honour 200, got ${page.status} limit=${page.body.limit}`);
+    }
+    const other = await api('GET', '/admin/stats?limit=200');
+    assert(other.status === 200 && other.body.limit === 100, `other collections keep the 100 cap, got limit=${other.body.limit}`);
   });
 });
 

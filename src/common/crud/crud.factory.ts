@@ -150,6 +150,13 @@ export interface CrudFactoryOptions<E extends { id: string }> {
   deleteRoles?: UserRole[];
   /** Human label for the audit row. */
   label: (e: E) => string;
+  /**
+   * AFRICA-FIX 1.2b: the largest `?limit=` this collection's list honours
+   * (default MAX_PAGE_SIZE). The admin partners and members screens load the
+   * whole set in one request with `limit=200`; anything above the cap was
+   * silently cut to it, hiding rows past the 100th.
+   */
+  maxPageSize?: number;
   /** Throws a PUBLISH_BLOCKED ProblemException when `e` isn't ready to publish. */
   publishRules?: (e: E) => void;
   /**
@@ -263,7 +270,7 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
       // H1: clamp the computed offset, not just the page number — the
       // admin kernel is authenticated, but it is still one query away from
       // the same unbounded-OFFSET cost as the public routes.
-      const { page, limit, offset, beyondMaxOffset } = readPageLimit(query, { defaultLimit: DEFAULT_PAGE_SIZE, maxLimit: MAX_PAGE_SIZE });
+      const { page, limit, offset, beyondMaxOffset } = readPageLimit(query, { defaultLimit: DEFAULT_PAGE_SIZE, maxLimit: opts.maxPageSize ?? MAX_PAGE_SIZE });
 
       const qb = this.repo.createQueryBuilder('e');
 

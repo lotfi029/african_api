@@ -32,6 +32,8 @@ export class BodyMembersController extends CrudController<BodyMember>({
   publishable: true,
   sortable: true,
   searchable: ['nameAr', 'nameEn', 'roleAr', 'roleEn'],
+  // AFRICA-FIX 1.2b: the admin screen asks for limit=200.
+  maxPageSize: 200,
   extraPurgeTags: ['governance', 'home'], // 4.2: this collection's counts are on /home now
   label: (m) => m.nameAr,
   publishRules: assertPublishable,
