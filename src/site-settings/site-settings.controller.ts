@@ -39,8 +39,7 @@ export class SiteSettingsController {
     @InjectRepository(SiteSettings) private readonly repo: Repository<SiteSettings>,
     private readonly cache: CacheService,
   ) {
-    // 'partners': GET /partners serves the page intro (doc 51 §3.4).
-    declarePurger('site_settings', 'home', 'partners');
+    declarePurger('site_settings', 'home');
   }
 
   @Get()
@@ -88,7 +87,6 @@ export class SiteSettingsController {
 
     this.cache.purgeTag('site_settings');
     this.cache.purgeTag('home');
-    this.cache.purgeTag('partners');
     req.auditContext = {
       action: 'update',
       entityType: 'site_settings',
