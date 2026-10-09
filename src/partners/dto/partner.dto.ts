@@ -45,8 +45,11 @@ export const createPartnerSchema = z
   .strict();
 
 export const updatePartnerSchema = createPartnerSchema.partial().extend({
+  // AFRICA-FIX 1.2a: the admin form validates the trimmed value but sends
+  // it as typed, so a stray space must not turn into a 400.
   slug: z
     .string()
+    .trim()
     .max(191)
     .regex(PARTNER_SLUG_RE, { message: 'Lowercase letters, digits and single hyphens' })
     .refine((s) => !RESERVED_PARTNER_SLUGS.has(s), { message: 'This slug is reserved' })
