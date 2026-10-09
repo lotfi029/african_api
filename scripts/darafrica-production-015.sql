@@ -88,7 +88,8 @@
 -- AFTER IMPORTING — verify:
 --   SELECT id, slug, url, show_on_home, show_on_page, home_sort_order, sort_order FROM partners ORDER BY id;
 --     -- every slug is partner-<id>; home_sort_order = sort_order; no url without http(s)://;
---     -- show_on_home = 0 exactly for the rows (c) listed (no logo)
+--     -- show_on_home = 0 exactly where logo_asset_id IS NULL (published or not;
+--     -- (c) listed the published ones)
 --   SELECT COUNT(*) FROM partners WHERE show_on_home = 1 AND logo_asset_id IS NULL;  -- 0
 --   SHOW INDEX FROM partners WHERE Key_name IN ('uq_partners_slug','ix_partners_home');  -- 1 + 3 rows
 --   SELECT partners_home_limit, partners_home_style FROM site_settings;  -- 8, cards
