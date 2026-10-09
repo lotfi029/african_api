@@ -1,0 +1,14 @@
+# africadawah.org on the shared edge Caddy. Copy to /srv/edge/conf/africa.caddy, then reload Caddy
+# (README.md, "Edge"). Only the web container is routed: the API has no public host.
+www.africadawah.org {
+	redir https://africadawah.org{uri} permanent
+}
+
+africadawah.org {
+	encode zstd gzip
+	# Uploads are capped by the API (10 MB PDFs, 5 MB images); headroom for multipart overhead.
+	request_body {
+		max_size 15MB
+	}
+	reverse_proxy africa-web:4000
+}
