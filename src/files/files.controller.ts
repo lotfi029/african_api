@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, NotFoundException, Param, Query, Req, Res } from '@nestjs/common';
+import { Controller, Get, Inject, Logger, Param, Query, Req, Res } from '@nestjs/common';
 import { ApiQuery } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
@@ -11,6 +11,7 @@ import type { RequestContext } from '../common/request-context.js';
 import { readString } from '../common/query/list-params.js';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
+import { fileNotFound, logFileNotFound, type FileNotFoundDetails } from './file-not-found.js';
 
 /**
  * Nothing is ever served from a public bucket URL (D-07): these two routes
@@ -47,6 +48,8 @@ const EXTENSION_BY_MIME: Record<string, string> = {
 @Controller('files')
 @SkipThrottle()
 export class FilesController {
+  private readonly logger = new Logger(FilesController.name);
+
   constructor(
     private readonly mediaService: MediaService,
     @Inject(ENV) private readonly env: Env,
@@ -74,10 +77,10 @@ export class FilesController {
     @Res() res: Response,
   ): Promise<void> {
     const asset = await this.mediaService.findByPublicId(publicId);
-    if (!asset) throw new NotFoundException();
+    if (!asset) throw this.notFound(req, publicId, 'original', 'asset-missing');
 
     const isPrivate = await this.gatePublication(asset.id, req);
-    if (isPrivate === 'deny') throw new NotFoundException();
+    if (isPrivate === 'deny') throw this.notFound(req, publicId, 'original', 'publication-denied');
 
     // B1-3: only PDFs (`documents` rows) have a download_count to bump —
     // this used to run, awaited, on every image request too: a blocking
@@ -99,7 +102,16 @@ export class FilesController {
     // disposition — it is shown inline anyway.
     const download = readString(query, 'download') === '1';
     const disposition = download ? 'attachment' : asset.kind !== 'pdf' ? null : readString(query, 'inline') === '1' ? 'inline' : 'attachment';
-    await this.sendFile(res, asset.storageKey, asset.mimeType, disposition, isPrivate === 'allow-private', this.filename(asset.publicId, asset.mimeType, readString(query, 'name')));
+    await this.sendFile(
+      res,
+      asset.storageKey,
+      asset.mimeType,
+      disposition,
+      isPrivate === 'allow-private',
+      this.filename(asset.publicId, asset.mimeType, readString(query, 'name')),
+      false,
+      { requestId: req.id, publicId, variant: 'original' },
+    );
   }
 
   /**
@@ -133,17 +145,26 @@ export class FilesController {
     @Res() res: Response,
   ): Promise<void> {
     const asset = await this.mediaService.findByPublicId(publicId);
-    if (!asset) throw new NotFoundException();
+    if (!asset) throw this.notFound(req, publicId, variant, 'asset-missing');
 
     const isPrivate = await this.gatePublication(asset.id, req);
-    if (isPrivate === 'deny') throw new NotFoundException();
+    if (isPrivate === 'deny') throw this.notFound(req, publicId, variant, 'publication-denied');
 
     const found = await this.mediaService.findVariant(asset.id, variant);
-    if (!found) throw new NotFoundException();
+    if (!found) throw this.notFound(req, publicId, variant, 'variant-row-missing');
 
     // Doc 45 §B1: a PDF's variants are its preview, which an editor can
     // replace under the same URL — an hour's cache, not a year's immutable one.
-    await this.sendFile(res, found.storageKey, 'image/webp', null, isPrivate === 'allow-private', undefined, asset.kind === 'pdf');
+    await this.sendFile(res, found.storageKey, 'image/webp', null, isPrivate === 'allow-private', undefined, asset.kind === 'pdf', {
+      requestId: req.id,
+      publicId,
+      variant,
+    });
+  }
+
+  /** AFRICA-FIX H1: one log line per 404, naming the reason; the response is unchanged. */
+  private notFound(req: RequestContext, publicId: string, variant: string, reason: FileNotFoundDetails['reason']) {
+    return fileNotFound(this.logger, this.env.NODE_ENV, { requestId: req.id, publicId, variant, reason });
   }
 
   /**
@@ -168,16 +189,18 @@ export class FilesController {
     isPrivate: boolean,
     filename?: { ascii: string; utf8?: string },
     replaceable = false,
+    where?: Pick<FileNotFoundDetails, 'requestId' | 'publicId' | 'variant'>,
   ): Promise<void> {
     // Doc 45 review: checked before any header is set. A missing file used to
     // get the year-long immutable header and then a 404 from the stream error
     // below, which a browser or Hostinger's cache could keep for a year. Thrown
     // instead, it goes through the global filter, which sends no-store.
     const fullPath = path.join(this.env.STORAGE_ROOT, storageKey);
+    const missing = () => ({ ...(where ?? { requestId: undefined, publicId: '', variant: '' }), reason: 'file-missing' as const, storageKey });
     try {
       if (!(await stat(fullPath)).isFile()) throw new Error('not a file');
     } catch {
-      throw new NotFoundException();
+      throw fileNotFound(this.logger, this.env.NODE_ENV, missing());
     }
 
     res.setHeader('Content-Type', mimeType);
@@ -204,6 +227,7 @@ export class FilesController {
     const stream = createReadStream(fullPath);
     stream.on('error', () => {
       // Removed between the stat above and the open: same rule, never cache the 404.
+      logFileNotFound(this.logger, this.env.NODE_ENV, missing());
       if (!res.headersSent) {
         res.removeHeader('Content-Type');
         res.removeHeader('Content-Disposition');
