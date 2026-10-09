@@ -7036,6 +7036,7 @@
             "nullable": true
           },
           "url": {
+            "description": "http(s) URL, at most 255 characters; an empty string is stored as null",
             "type": "string",
             "nullable": true
           },
@@ -7102,6 +7103,7 @@
             "nullable": true
           },
           "url": {
+            "description": "http(s) URL, at most 255 characters; an empty string is stored as null",
             "type": "string",
             "nullable": true
           },

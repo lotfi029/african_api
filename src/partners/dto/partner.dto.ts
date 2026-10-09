@@ -20,7 +20,10 @@ const partnerUrl = z
   .pipe(z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(255)]))
   .transform((v) => v || null)
   .nullable()
-  .optional();
+  .optional()
+  // AFRICA-FIX 1.2d: the union/pipe above renders as a bare string in
+  // openapi.json; say the rule in the schema itself.
+  .describe('http(s) URL, at most 255 characters; an empty string is stored as null');
 
 // `slug` is never client-settable at create time — the controller derives
 // it (partners.controller.ts). It is exposed only on update.
