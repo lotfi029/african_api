@@ -11,8 +11,10 @@
 --   show_on_home, show_on_page, home_sort_order, brief widened to 600;
 --   site_settings.partners_home_limit/_style/_page_intro_*)
 -- with these changes: ADD COLUMN IF NOT EXISTS (production is MariaDB 11.8;
--- MySQL 8 lacks it, which is why the migration itself doesn't use it), and
--- the unique key and the index added in separate, guarded steps (below).
+-- MySQL 8 lacks it, which is why the migration itself doesn't use it); the
+-- unique key and the index added in separate, guarded steps (below); and
+-- the home_sort_order copy and the no-logo show_on_home reset run only
+-- `WHERE slug IS NULL`, i.e. on the first import (see RE-RUNNABLE).
 -- Plus the schema_migrations row scripts/migrate.mjs would have written.
 -- (migrations/dev/015b_dev_partner_pages.sql is local sample data only —
 -- never imported here.)
@@ -38,10 +40,15 @@
 --                                          localhost:3000 is not a bare
 --                                          host, it has no domain)
 --
--- AFTER THE API IS DEPLOYED: run, once, from the API checkout with the
--- production env (.env.production.local):
---   node scripts/backfill-partner-slugs.mjs --prod
--- It rewrites the placeholder `partner-<id>` slugs to name-based ones
+-- AFTER THE API IS DEPLOYED: run, once, from an up-to-date checkout of the
+-- API's main branch, with the production env in .env.production.local
+-- (and your IP on hPanel's Remote MySQL allowlist):
+--   git switch main && git pull
+--   npm run build
+--   node scripts/backfill-partner-slugs.mjs --prod --dry-run
+--   CONFIRM_PROD_WRITE=yes node scripts/backfill-partner-slugs.mjs --prod --apply
+-- The first prints what would change and writes nothing; read it before the
+-- second. It rewrites the placeholder `partner-<id>` slugs to name-based ones
 -- (English name, else `partner-<id>` stays). Then purge the cache
 -- (admin → Ops → Cache).
 --
@@ -94,6 +101,25 @@ SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 -- migrations/015_partner_pages.sql (ADD COLUMN IF NOT EXISTS; the key and
 -- the index moved to the guarded steps below)
 -- ---------------------------------------------------------------------
+-- 015_partner_pages.sql — partner pages + placement dashboard (doc 51 §3.1).
+--
+-- 1. partners.url clean-up, before the API starts validating it: the admin
+--    form sends the whole record on every save, and from this release `url`
+--    must be an http(s) URL — a stored `www.example.org` would make that
+--    partner impossible to save. Blank → NULL; a bare host (no scheme) gets
+--    `https://`; anything else that isn't http(s) (or holds whitespace) →
+--    NULL. Patterns use [.] rather than \. (see 012_channel_icons.sql).
+-- 2. partners: slug (unique, backfilled `partner-<id>`; the API's
+--    scripts/backfill-partner-slugs.mjs rewrites those to name-based slugs),
+--    brief widened 255 → 600, body_ar/body_en (Markdown, the detail page),
+--    show_on_home / show_on_page placement flags (show_on_home starts at 0
+--    for a partner with no logo, D5), home_sort_order (the landing page's
+--    own order, copied from sort_order).
+-- 3. site_settings: the landing-page section's limit and style, and the
+--    partners page intro.
+--
+-- Runs on MySQL 8 and MariaDB 10.11+. Production gets it through
+-- scripts/darafrica-production-015.sql (phpMyAdmin), not migrate.mjs.
 UPDATE partners SET url = NULL WHERE url IS NOT NULL AND TRIM(url) = '';
 -- CHAR_LENGTH, not `url <> TRIM(url)`: utf8mb4_unicode_ci is a PAD SPACE
 -- collation, so 'https://x.org ' = 'https://x.org' and a trailing space
