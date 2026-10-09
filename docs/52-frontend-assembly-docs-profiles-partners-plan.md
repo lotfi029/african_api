@@ -174,7 +174,7 @@ SSR: add both to `app.routes.server.ts` (`RenderMode.Server`). Sitemap: `/partne
 Three panels on one screen (stacked on phones):
 
 1. **الشركاء (all partners)** — `app-collection-table` with columns: logo thumb, name, slug, **الرئيسية** toggle (`showOnHome`), **صفحة الشركاء** toggle (`showOnPage`), published. Toggles save inline (`PATCH admin/partners/:id`), optimistic with toast on error. Drag-sort = order on the partners page (`sortOrder`, existing kernel sortable).
-2. **ترتيب الصفحة الرئيسية** — a drag list of only `showOnHome` partners → `PATCH admin/partners/home-order`. Shows a line at the `partnersHomeLimit` cut-off ("يظهر أول 8 فقط").
+2. **ترتيب الصفحة الرئيسية** — a drag list of only `showOnHome` partners → `POST admin/partners/home-order` (POST: AFRICA-FIX 1.2c). Shows a line at the `partnersHomeLimit` cut-off ("يظهر أول 8 فقط").
 3. **إعدادات القسم** — `partnersHomeLimit` (number 1–24), `partnersHomeStyle` (logos / cards radio with small preview), page intro AR/EN; saved through `admin/site-settings` (admin role; editors see the panel read-only).
 
 Editor fields (`FIELDS`):

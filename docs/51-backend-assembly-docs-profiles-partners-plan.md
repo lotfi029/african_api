@@ -159,7 +159,7 @@ Placement model — what the dashboard controls:
   - `publishRules`: name required; logo + alt text required **when `showOnHome`** (a logo-less card looks broken on the landing page).
   - `extraPurgeTags: ['home', 'partners']`; `searchable` add `slug`.
   - Preview tokens: allow `collection=partners` in `preview.controller.ts`.
-- New `PATCH /admin/partners/home-order` `{ ids: string[] }` → rewrites `home_sort_order` 0..n in one transaction (the kernel's sortable only drives `sort_order`). CSRF + editor role, audit log entry, purge `home`.
+- New `POST /admin/partners/home-order` (POST, not PATCH: a `PATCH /home-order` would be matched by `PATCH /:id`; AFRICA-FIX 1.2c) `{ ids: string[] }` → rewrites `home_sort_order` 0..n in one transaction (the kernel's sortable only drives `sort_order`). CSRF + editor role, audit log entry, purge `home`.
 - Delete: `logo_asset_id` is `RESTRICT` on the asset side; nothing references partners, so delete stays as is.
 
 ### 3.4 Public API — new `PartnersPublicController`
