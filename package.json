@@ -11,6 +11,7 @@
   },
   "scripts": {
     "build": "nest build",
+    "postbuild": "node scripts/write-build-info.mjs",
     "format": "prettier --write \"src/**/*.ts\"",
     "start": "nest start",
     "start:dev": "concurrently -k -n tsc,run -c blue,green \"npm:dev:build\" \"npm:dev:run\"",
