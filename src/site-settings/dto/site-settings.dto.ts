@@ -54,11 +54,6 @@ export const updateSiteSettingsSchema = z
     // Doc 45 §E5: Markdown, rendered and sanitised when /home serves it.
     donateNoteAr: z.string().max(20000).nullable().optional(),
     donateNoteEn: z.string().max(20000).nullable().optional(),
-    // Doc 51 §3.1: the landing page's partners section and the partners page intro (Markdown).
-    partnersHomeLimit: z.number().int().min(1).max(24).optional(),
-    partnersHomeStyle: z.enum(['logos', 'cards']).optional(),
-    partnersPageIntroAr: z.string().max(20000).nullable().optional(),
-    partnersPageIntroEn: z.string().max(20000).nullable().optional(),
   })
   .strict();
 

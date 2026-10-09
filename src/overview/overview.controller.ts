@@ -37,26 +37,9 @@ export class OverviewController {
   ) {}
 
   @Get()
-  async get(): Promise<{ collections: CollectionCount[]; documentsByCategory: Record<string, number>; recentActivity: Partial<AuditLog>[] }> {
-    const [collections, documentsByCategory, recentActivity] = await Promise.all([
-      this.collectionCounts(),
-      this.documentsByCategory(),
-      this.recentActivity(),
-    ]);
-    return { collections, documentsByCategory, recentActivity };
-  }
-
-  /**
-   * Doc 51 §1.4: every document, drafts included, per category slug — so
-   * each admin documents screen shows its own count instead of the one
-   * `documents` total they all shared (doc 35 note). Every category is
-   * listed, at 0 when it has none.
-   */
-  private async documentsByCategory(): Promise<Record<string, number>> {
-    const rows = await this.dataSource.query<{ slug: string; count: string }[]>(
-      'SELECT c.slug AS slug, COUNT(d.id) AS count FROM doc_categories c LEFT JOIN documents d ON d.category_id = c.id GROUP BY c.id, c.slug',
-    );
-    return Object.fromEntries(rows.map((r) => [r.slug, Number(r.count)]));
+  async get(): Promise<{ collections: CollectionCount[]; recentActivity: Partial<AuditLog>[] }> {
+    const [collections, recentActivity] = await Promise.all([this.collectionCounts(), this.recentActivity()]);
+    return { collections, recentActivity };
   }
 
   /**

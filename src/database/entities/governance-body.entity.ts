@@ -1,5 +1,4 @@
-import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn, Unique, UpdateDateColumn } from 'typeorm';
-import { MediaAsset } from './media-asset.entity.js';
+import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, Unique, UpdateDateColumn } from 'typeorm';
 
 /** الجمعية العمومية · مجلس الإدارة */
 @Entity('governance_bodies')
@@ -23,20 +22,6 @@ export class GovernanceBody {
 
   @Column({ name: 'description_en', type: 'text', nullable: true })
   descriptionEn: string | null;
-
-  /** Doc 51 §1.1: the hub page's intro. Markdown, rendered on GET /governance/bodies/:slug. */
-  @Column({ name: 'intro_ar', type: 'mediumtext', nullable: true })
-  introAr: string | null;
-
-  @Column({ name: 'intro_en', type: 'mediumtext', nullable: true })
-  introEn: string | null;
-
-  @Column({ name: 'cover_asset_id', type: 'bigint', unsigned: true, nullable: true })
-  coverAssetId: string | null;
-
-  @ManyToOne(() => MediaAsset, { onDelete: 'RESTRICT', nullable: true })
-  @JoinColumn({ name: 'cover_asset_id', foreignKeyConstraintName: 'fk_bodies_cover' })
-  coverAsset?: MediaAsset | null;
 
   @Column({ name: 'is_published', type: 'boolean', default: true })
   isPublished: boolean;

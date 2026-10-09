@@ -36,13 +36,8 @@ const LIBRARY_TYPES: LibraryItemType[] = ['audio', 'video', 'podcast', 'image'];
 const NEWS_LATEST = 3;
 const LIBRARY_LATEST = 3;
 const BENEFICIARIES_LATEST = 3;
-
-/** Doc 51 §3.5: settings.partnersHomeLimit is 1–24 (site-settings.dto.ts); 8 is the column default. */
-const PARTNERS_HOME_MAX = 24;
-const PARTNERS_HOME_DEFAULT = 8;
-
 /**
- * 30-backend-finishing-prompt.md §2.5 (task 5): these slugs are a
+ * 30-backend-finishing-prompt.md §2.5 (task 5): these six slugs are a
  * *frontend* contract, not a database one — `governance_bodies` and
  * `doc_categories` are both full CRUD kernel collections (`POST
  * /admin/bodies`, `POST /admin/doc-categories` both exist), so a third body
@@ -53,13 +48,12 @@ const PARTNERS_HOME_DEFAULT = 8;
  * these are guaranteed present (at 0, if the body/category doesn't exist
  * or has no published rows) for that nav to always have something to read.
  * `getHome()` below still projects *every* slug the aggregate queries
- * return, not just these — a new body or category is counted, not
+ * return, not just these six — a new body or category is counted, not
  * silently dropped, it simply has no dedicated nav entry to show up
  * against yet.
  */
 const GOVERNANCE_BODY_SLUGS = ['assembly', 'board'] as const;
-// Doc 51 §1.4: the register's eight pages, in page order (migration 014).
-const DOC_CATEGORY_SLUGS = ['plans', 'strategic-plans', 'financial-reports', 'reports', 'policies', 'regulations', 'committees', 'governance'] as const;
+const DOC_CATEGORY_SLUGS = ['plans', 'reports', 'policies', 'governance'] as const;
 
 @Injectable()
 export class HomeService {
@@ -120,7 +114,6 @@ export class HomeService {
       latestNews,
       products,
       partners,
-      partnersOnPage,
       channels,
       languages,
       languageLibraryCounts,
@@ -136,15 +129,7 @@ export class HomeService {
       this.aboutRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
       this.postsRepo.find({ where: { isPublished: true }, order: { publishedOn: 'DESC', id: 'DESC' }, take: NEWS_LATEST, relations: { coverAsset: true } }),
       this.productsRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' }, relations: { imageAsset: true } }),
-      // Doc 51 §3.5: the landing page's own selection and order; capped
-      // below by settings.partnersHomeLimit (≤ PARTNERS_HOME_MAX).
-      this.partnersRepo.find({
-        where: { isPublished: true, showOnHome: true },
-        order: { homeSortOrder: 'ASC', id: 'ASC' },
-        relations: { logoAsset: true },
-        take: PARTNERS_HOME_MAX,
-      }),
-      this.partnersRepo.count({ where: { isPublished: true, showOnPage: true } }),
+      this.partnersRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' }, relations: { logoAsset: true } }),
       this.channelsRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
       this.languagesRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
       // docs/41 §2: the home page's language strip reads its languages from here.
@@ -248,10 +233,7 @@ export class HomeService {
       // (the `home` tag).
       beneficiaries: { latest: latestBeneficiaries },
       products: products.map(toPublicProduct),
-      partners: partners.slice(0, settings?.partnersHomeLimit ?? PARTNERS_HOME_DEFAULT).map(toPublicPartner),
-      // Doc 51 §3.5: `total` (the partners page's count) drives "View all
-      // partners"; `style` picks logos vs cards.
-      partnersMeta: { total: partnersOnPage, style: settings?.partnersHomeStyle ?? 'cards' },
+      partners: partners.map(toPublicPartner),
       channels: channels.map(toPublicChannel),
       languages: languages.map((l) => toPublicLanguage(l, languageLibraryCounts.get(l.code))),
       library: {

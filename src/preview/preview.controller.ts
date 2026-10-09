@@ -13,9 +13,8 @@ import { LibraryItem } from '../database/entities/library-item.entity.js';
 import { Meeting } from '../database/entities/meeting.entity.js';
 import { BeneficiaryPost } from '../database/entities/beneficiary-post.entity.js';
 import { BodyMember } from '../database/entities/body-member.entity.js';
-import { Partner } from '../database/entities/partner.entity.js';
 
-const PREVIEW_COLLECTIONS: readonly PreviewCollection[] = ['posts', 'library_items', 'meetings', 'beneficiary_posts', 'body_members', 'partners'];
+const PREVIEW_COLLECTIONS: readonly PreviewCollection[] = ['posts', 'library_items', 'meetings', 'beneficiary_posts', 'body_members'];
 
 function isPreviewCollection(value: string): value is PreviewCollection {
   return (PREVIEW_COLLECTIONS as readonly string[]).includes(value);
@@ -26,8 +25,7 @@ function isPreviewCollection(value: string): value is PreviewCollection {
  * (`news.controller.ts`'s `bySlug`, `library-public.controller.ts`'s
  * `items/:slug`, `governance.controller.ts`'s `meetings/:id`,
  * `beneficiaries-public.controller.ts`'s `bySlug`, and doc 49's
- * `governance.controller.ts` `members/:id`, doc 51's
- * `partners-public.controller.ts` `:slug`) accept as
+ * `governance.controller.ts` `members/:id`) accept as
  * `?preview=` to show an unpublished row. No `@Roles()` — any authenticated
  * session can preview, same as the CRUD kernel's own create/update (an
  * editor's own draft), and the row lookup below already confines a token to
@@ -43,7 +41,6 @@ export class PreviewController {
     @InjectRepository(Meeting) private readonly meetingRepo: Repository<Meeting>,
     @InjectRepository(BeneficiaryPost) private readonly beneficiaryRepo: Repository<BeneficiaryPost>,
     @InjectRepository(BodyMember) private readonly memberRepo: Repository<BodyMember>,
-    @InjectRepository(Partner) private readonly partnerRepo: Repository<Partner>,
   ) {}
 
   @ApiQuery({ name: 'collection', required: true, type: String, enum: PREVIEW_COLLECTIONS as unknown as string[] })
@@ -81,8 +78,6 @@ export class PreviewController {
         return this.beneficiaryRepo.exists({ where: { id } });
       case 'body_members':
         return this.memberRepo.exists({ where: { id } });
-      case 'partners':
-        return this.partnerRepo.exists({ where: { id } });
     }
   }
 }

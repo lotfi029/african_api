@@ -31,26 +31,10 @@ import {
   toPublicMeetingAttachment,
   toPublicDocCategory,
   toPublicDocument,
-  toPublicGovernanceBodyDetail,
-  toPublicDocCategoryItem,
-  PublicBodyHubSchema,
-  PublicDocCategoryItemSchema,
-  PublicMemberSitemapEntrySchema,
-  type PublicMemberSitemapEntry,
-  type PublicBodyHub,
-  type PublicDocCategoryItem,
 } from './public-governance.js';
 
 /** Doc 49 §3.3: a BIGINT UNSIGNED id; anything else is a 404 before it reaches the database. */
 const MEMBER_ID_RE = /^[1-9]\d{0,19}$/;
-
-/** Doc 51 §1.3: a slug as admins write them; anything else is a 404 before it reaches the database. */
-const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const SLUG_MAX = 191;
-
-/** Doc 51 §1.3: how much of each list the hub page shows; the full lists have their own routes. */
-const HUB_MEMBERS = 8;
-const HUB_MEETINGS = 3;
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -86,60 +70,6 @@ export class GovernanceController {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  /**
-   * Doc 51 §1.3: the hub page of one governance body (the General Assembly,
-   * and the board for free — D2) — its intro and cover, published counts,
-   * the first members and the latest meetings. A 404 unless the body is
-   * published.
-   */
-  @ApiOkResponse({ type: PublicBodyHubSchema })
-  @ApiNotFoundResponse({ description: 'Unknown or malformed slug, or the body is unpublished.' })
-  @Public()
-  @Get('bodies/:slug')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTags('governance')
-  @CacheKeyParams()
-  async body(@Param('slug') slug: string): Promise<PublicBodyHub> {
-    if (slug.length > SLUG_MAX || !SLUG_RE.test(slug)) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Not found');
-    const body = await this.bodyRepo.findOne({ where: { slug, isPublished: true }, relations: { coverAsset: true } });
-    if (!body) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Not found');
-    const where = { bodyId: body.id, isPublished: true };
-    const [[members, memberCount], [meetings, meetingCount]] = await Promise.all([
-      this.memberRepo.findAndCount({ where, order: { sortOrder: 'ASC', id: 'ASC' }, relations: { photoAsset: true }, take: HUB_MEMBERS }),
-      this.meetingRepo.findAndCount({ where, order: { heldOn: 'DESC', id: 'DESC' }, take: HUB_MEETINGS }),
-    ]);
-    return {
-      body: toPublicGovernanceBodyDetail(body, (md) => this.markdown.render(md)),
-      counts: { members: memberCount, meetings: meetingCount },
-      members: members.map(toPublicBodyMember),
-      meetings: meetings.map(toPublicMeeting),
-    };
-  }
-
-  /**
-   * Doc 51 §1.3: every published docs page in page order, with its count of
-   * published documents — the same filter `/home`'s governance counts use,
-   * so the web's side-nav and the home numbers agree.
-   */
-  @ApiOkResponse({ type: [PublicDocCategoryItemSchema] })
-  @Public()
-  @Get('categories')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTags('governance')
-  @CacheKeyParams()
-  async categories(): Promise<PublicDocCategoryItem[]> {
-    const categories = await this.categoryRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC', id: 'ASC' } });
-    const counts: { categoryId: string; count: string }[] = await this.documentRepo
-      .createQueryBuilder('d')
-      .select('d.categoryId', 'categoryId')
-      .addSelect('COUNT(*)', 'count')
-      .where('d.isPublished = true')
-      .groupBy('d.categoryId')
-      .getRawMany();
-    const countById = new Map(counts.map((c) => [String(c.categoryId), Number(c.count)]));
-    return categories.map((c) => toPublicDocCategoryItem(c, countById.get(c.id) ?? 0));
-  }
-
   @ApiQuery({ name: 'page', required: false, type: String })
   @ApiQuery({ name: 'limit', required: false, type: String })
   @Public()
@@ -166,31 +96,6 @@ export class GovernanceController {
       take: limit,
     });
     return { body: toPublicGovernanceBody(body), members: members.map(toPublicBodyMember), total, page, limit };
-  }
-
-  /**
-   * Doc 51 §2: every member profile page, for the web's sitemap.xml — a
-   * member counts only while both it and its body are published, the same
-   * rule as GET /governance/members/:id without a preview token.
-   */
-  @ApiOkResponse({ type: [PublicMemberSitemapEntrySchema] })
-  @Public()
-  @Get('member-ids')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTags('governance')
-  @CacheKeyParams()
-  async memberIds(): Promise<PublicMemberSitemapEntry[]> {
-    const rows: { id: string; bodySlug: string; updatedAt: Date }[] = await this.memberRepo
-      .createQueryBuilder('m')
-      .innerJoin('m.body', 'b')
-      .select('m.id', 'id')
-      .addSelect('b.slug', 'bodySlug')
-      .addSelect('m.updatedAt', 'updatedAt')
-      .where('m.isPublished = true')
-      .andWhere('b.isPublished = true')
-      .orderBy('m.id', 'ASC')
-      .getRawMany();
-    return rows.map((r) => ({ id: String(r.id), bodySlug: r.bodySlug, updatedAt: new Date(r.updatedAt) }));
   }
 
   /**

@@ -9,10 +9,7 @@ export class DocCategory {
   @PrimaryGeneratedColumn({ type: 'bigint', unsigned: true })
   id: string;
 
-  /**
-   * plans | strategic-plans | financial-reports | reports | policies |
-   * regulations | committees | governance (doc 51 §1.1). A new page is a row.
-   */
+  /** plans | reports | policies | governance */
   @Column({ type: 'varchar', length: 64 })
   slug: string;
 
