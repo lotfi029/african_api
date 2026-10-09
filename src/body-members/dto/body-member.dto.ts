@@ -1,23 +1,10 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { optionalText } from '../../common/zod/optional-text.js';
 
 /** Doc 49 §3.2: digits, spaces, `+`, `(`, `)` and `-`, 6–30 characters. */
 const PHONE_RE = /^\+?[0-9 ()-]{6,30}$/;
 const emailCheck = z.email();
-
-/**
- * Doc 49 §3.2: optional text an admin may clear by emptying the field — the
- * value is trimmed and `''` is stored as NULL, never as an empty string, so
- * `hasProfile` and the web's "show this block" checks only test for null.
- */
-const optionalText = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .transform((v) => v || null)
-    .nullable()
-    .optional();
 
 export const createBodyMemberSchema = z
   .object({

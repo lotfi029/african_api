@@ -10,7 +10,9 @@ import { createBodyMemberSchema, updateBodyMemberSchema } from './dto/body-membe
  * already refuses blanks on write; this also catches a row that reached the
  * database some other way (seed, import) when someone publishes it. A photo
  * is optional (the web shows an initial avatar), and an attached one's alt
- * text is enforced by the kernel's assertAltTextReady.
+ * text is enforced by the kernel's assertAltTextReady. Doc 51 §2 (D4): still
+ * optional now that every member has a profile page — the integrity report
+ * lists members without a photo or a brief instead.
  */
 function assertPublishable(m: BodyMember): void {
   for (const field of ['nameAr', 'roleAr'] as const) {
@@ -30,6 +32,8 @@ export class BodyMembersController extends CrudController<BodyMember>({
   publishable: true,
   sortable: true,
   searchable: ['nameAr', 'nameEn', 'roleAr', 'roleEn'],
+  // AFRICA-FIX 1.2b: the admin screen asks for limit=200.
+  maxPageSize: 200,
   extraPurgeTags: ['governance', 'home'], // 4.2: this collection's counts are on /home now
   label: (m) => m.nameAr,
   publishRules: assertPublishable,

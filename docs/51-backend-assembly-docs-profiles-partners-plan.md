@@ -159,7 +159,7 @@ Placement model — what the dashboard controls:
   - `publishRules`: name required; logo + alt text required **when `showOnHome`** (a logo-less card looks broken on the landing page).
   - `extraPurgeTags: ['home', 'partners']`; `searchable` add `slug`.
   - Preview tokens: allow `collection=partners` in `preview.controller.ts`.
-- New `PATCH /admin/partners/home-order` `{ ids: string[] }` → rewrites `home_sort_order` 0..n in one transaction (the kernel's sortable only drives `sort_order`). CSRF + editor role, audit log entry, purge `home`.
+- New `POST /admin/partners/home-order` (POST, not PATCH: a `PATCH /home-order` would be matched by `PATCH /:id`; AFRICA-FIX 1.2c) `{ ids: string[] }` → rewrites `home_sort_order` 0..n in one transaction (the kernel's sortable only drives `sort_order`). CSRF + editor role, audit log entry, purge `home`.
 - Delete: `logo_asset_id` is `RESTRICT` on the asset side; nothing references partners, so delete stays as is.
 
 ### 3.4 Public API — new `PartnersPublicController`
@@ -197,6 +197,10 @@ Placement model — what the dashboard controls:
 ## 5. Deploy checklist
 
 1. Lotfi imports `darafrica-production-014.sql`, then (optional) the moves script, then `015.sql`.
-2. Deploy API; run `backfill-partner-slugs.mjs` against production (Lotfi, with the prod env).
+2. Deploy API; then, from an up-to-date checkout of `main` (`git switch main && git pull`) with
+   `.env.production.local` and your IP on hPanel's Remote MySQL allowlist: `npm run build`,
+   `node scripts/backfill-partner-slugs.mjs --prod --dry-run` (read the output), then
+   `CONFIRM_PROD_WRITE=yes node scripts/backfill-partner-slugs.mjs --prod --apply`. (AFRICA-FIX 1.3c:
+   the command this line gave before, `--prod` alone, is a dry run that writes nothing.)
 3. Purge cache from the admin Ops → Cache screen.
 4. Deploy web (doc 52).
