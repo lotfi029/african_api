@@ -3466,6 +3466,239 @@ test('doc 51 §2: the integrity report lists published members with no brief in 
 });
 
 // ---------------------------------------------------------------------------
+// Doc 51 — partner pages + placement dashboard (PR G, migration 015)
+
+/** Creates partners for one case and deletes them afterwards, whatever happens. */
+async function withPartners(fn) {
+  const created = [];
+  const make = async (overrides = {}) => {
+    const res = await api('POST', '/admin/partners', { body: { nameAr: 'شريك اختبار', isPublished: true, ...overrides } });
+    if (res.status === 201) created.push(res.body.id);
+    return res;
+  };
+  try {
+    return await fn(make);
+  } finally {
+    for (const id of created) await api('DELETE', `/admin/partners/${id}`);
+  }
+}
+
+const uniqueName = (label) => `${label} ${Date.now()} ${Math.floor(Math.random() * 1e6)}`;
+const partnersList = () => fetch(`${BASE}/partners?limit=48`).then((r) => r.json());
+const homePartners = () => fetch(`${BASE}/home`).then((r) => r.json());
+
+test('doc 51 §3.1: the placement matrix — published × show_on_home × show_on_page across /home, /partners and /partners/:slug', async () => {
+  await withPartners(async (make) => {
+    const logo = await uploadAltImage();
+    const states = [
+      { key: 'both', isPublished: true, showOnHome: true, showOnPage: true, home: true, page: true, detail: 200 },
+      { key: 'home', isPublished: true, showOnHome: true, showOnPage: false, home: true, page: false, detail: 200 },
+      { key: 'page', isPublished: true, showOnHome: false, showOnPage: true, home: false, page: true, detail: 200 },
+      { key: 'none', isPublished: true, showOnHome: false, showOnPage: false, home: false, page: false, detail: 200 },
+      { key: 'draft', isPublished: false, showOnHome: true, showOnPage: true, home: false, page: false, detail: 404 },
+    ];
+    for (const s of states) {
+      const res = await make({ nameEn: uniqueName(`Matrix ${s.key}`), logoAssetId: logo.id, isPublished: s.isPublished, showOnHome: s.showOnHome, showOnPage: s.showOnPage, homeSortOrder: -100 });
+      assert(res.status === 201, `create ${s.key} failed: ${res.status} ${JSON.stringify(res.body)}`);
+      s.partner = res.body;
+    }
+    const home = await homePartners();
+    const page = await partnersList();
+    for (const s of states) {
+      const onHome = home.partners.some((p) => p.id === s.partner.id);
+      const onPage = page.data.some((p) => p.id === s.partner.id);
+      assert(onHome === s.home, `${s.key}: on /home should be ${s.home}, got ${onHome}`);
+      assert(onPage === s.page, `${s.key}: on /partners should be ${s.page}, got ${onPage}`);
+      const detail = await fetch(`${BASE}/partners/${s.partner.slug}`);
+      assert(detail.status === s.detail, `${s.key}: /partners/${s.partner.slug} should be ${s.detail}, got ${detail.status}`);
+    }
+    const card = home.partners.find((p) => p.id === states[0].partner.id);
+    assert(card.slug === states[0].partner.slug && card.hasBody === false && typeof card.sortOrder === 'number', `the card carries slug, hasBody and (deprecated) sortOrder, got ${JSON.stringify(card)}`);
+    for (const hidden of ['showOnHome', 'showOnPage', 'homeSortOrder', 'isPublished']) {
+      assert(!(hidden in card) && !(hidden in page.data[0]), `${hidden} must never reach the wire`);
+    }
+    assert(home.partnersMeta?.total === page.total && ['logos', 'cards'].includes(home.partnersMeta.style), `partnersMeta {total = the partners page count, style}, got ${JSON.stringify(home.partnersMeta)} vs ${page.total}`);
+  });
+});
+
+test('doc 51 §3.3: partner slugs — generated from the English name, -2 on a collision, partner-<id> for an Arabic-only name; renames are checked', async () => {
+  await withPartners(async (make) => {
+    const name = uniqueName('Smoke Partner');
+    const first = await make({ nameEn: name, isPublished: false });
+    const second = await make({ nameEn: name, isPublished: false });
+    assert(first.status === 201 && second.status === 201, `create failed: ${first.status} ${second.status}`);
+    assert(/^smoke-partner-\d+-\d+$/.test(first.body.slug) && second.body.slug === `${first.body.slug}-2`, `slugs ${first.body.slug} / ${second.body.slug}`);
+    const arabic = await make({ nameAr: 'شريك 3 بلا اسم إنجليزي', isPublished: false });
+    assert(arabic.status === 201 && arabic.body.slug === `partner-${arabic.body.id}`, `an Arabic-only name gets partner-<id>, got ${arabic.body.slug}`);
+    const reserved = await make({ nameEn: 'Slugs', isPublished: false });
+    assert(reserved.body.slug !== 'slugs', `"slugs" is reserved, got ${reserved.body.slug}`);
+
+    const taken = await api('PATCH', `/admin/partners/${second.body.id}`, { body: { slug: first.body.slug } });
+    assert(taken.status === 409 && taken.body.code === 'SLUG_TAKEN', `renaming to a taken slug must be 409 SLUG_TAKEN, got ${taken.status} ${JSON.stringify(taken.body)}`);
+    for (const bad of ['slugs', 'Bad Slug', 'a--b', '-a', 'a'.repeat(192)]) {
+      const res = await api('PATCH', `/admin/partners/${second.body.id}`, { body: { slug: bad } });
+      assert(res.status === 400 && res.body.code === 'VALIDATION_FAILED', `slug "${bad.slice(0, 20)}" must be 400, got ${res.status}`);
+    }
+    const renamed = await api('PATCH', `/admin/partners/${second.body.id}`, { body: { slug: `${first.body.slug}-renamed` } });
+    assert(renamed.status === 200 && renamed.body.slug === `${first.body.slug}-renamed`, `a free slug is accepted, got ${renamed.status}`);
+  });
+});
+
+test('doc 51 §3.2: partner url is http(s) only — javascript:, a bare host and ftp: are 400, an empty field is stored as null', async () => {
+  await withPartners(async (make) => {
+    for (const bad of ['javascript:alert(1)', 'www.example.org', 'ftp://example.org', 'https://']) {
+      const res = await make({ nameEn: uniqueName('Url'), url: bad, isPublished: false });
+      assert(res.status === 400 && res.body.code === 'VALIDATION_FAILED', `url ${bad} must be 400, got ${res.status}`);
+    }
+    const empty = await make({ nameEn: uniqueName('Url'), url: '', isPublished: false });
+    assert(empty.status === 201 && empty.body.url === null, `an empty url is stored as null, got ${empty.status} ${JSON.stringify(empty.body.url)}`);
+    const ok = await api('PATCH', `/admin/partners/${empty.body.id}`, { body: { url: ' https://example.org/about ' } });
+    assert(ok.status === 200 && ok.body.url === 'https://example.org/about', `an https url is trimmed and kept, got ${ok.status} ${ok.body.url}`);
+    const resent = await api('PATCH', `/admin/partners/${empty.body.id}`, { body: { url: ok.body.url, nameEn: 'Same url re-sent' } });
+    assert(resent.status === 200, `re-sending the stored url must pass, got ${resent.status}`);
+  });
+});
+
+test('doc 51 §3.3 (D5): a logo is required to publish a partner shown on the landing page — and only then', async () => {
+  await withPartners(async (make) => {
+    const blocked = await make({ nameEn: uniqueName('No logo'), showOnHome: true });
+    assert(blocked.status === 409 && blocked.body.code === 'PUBLISH_BLOCKED', `published + showOnHome without a logo must be 409, got ${blocked.status} ${JSON.stringify(blocked.body)}`);
+    const pageOnly = await make({ nameEn: uniqueName('No logo page'), showOnHome: false });
+    assert(pageOnly.status === 201, `published, page only, no logo is fine, got ${pageOnly.status}`);
+    const toHome = await api('PATCH', `/admin/partners/${pageOnly.body.id}`, { body: { showOnHome: true } });
+    assert(toHome.status === 409 && toHome.body.code === 'PUBLISH_BLOCKED', `turning showOnHome on without a logo must be 409, got ${toHome.status}`);
+    const bare = await uploadTinyPng();
+    const noAlt = await api('PATCH', `/admin/partners/${pageOnly.body.id}`, { body: { logoAssetId: bare.id } });
+    assert(noAlt.status === 409 && noAlt.body.code === 'ALT_TEXT_REQUIRED', `a logo without alt text must be refused, got ${noAlt.status}`);
+    const draft = await make({ nameEn: uniqueName('Draft no logo'), isPublished: false, showOnHome: true });
+    assert(draft.status === 201, `a draft needs no logo, got ${draft.status}`);
+    const publish = await api('PATCH', `/admin/partners/${draft.body.id}/publish`, { body: {} });
+    assert(publish.status === 409, `publishing it on the landing page without a logo must be 409, got ${publish.status}`);
+  });
+});
+
+test('doc 51 §3.4: /partners/:slug — body rendered and sanitised, prev/next on the page order, 404 for a malformed slug, a preview token opens a draft', async () => {
+  for (const bad of ['BAD_slug!', 'a'.repeat(192), "x'or'1", 'a--b']) {
+    const res = await fetch(`${BASE}/partners/${encodeURIComponent(bad)}`);
+    assert(res.status === 404 && (await res.json()).code === 'NOT_FOUND', `a malformed slug (${bad.slice(0, 20)}) must 404`);
+  }
+  assert((await fetch(`${BASE}/partners/no-such-partner-${Date.now()}`)).status === 404, 'an unknown slug must 404');
+
+  await withPartners(async (make) => {
+    const a = await make({ nameEn: uniqueName('Order A'), showOnHome: false, sortOrder: 9001 });
+    const b = await make({ nameEn: uniqueName('Order B'), showOnHome: false, sortOrder: 9002, bodyAr: '## عن الشريك\n\nنص **مهم** <script>alert(1)</script>', briefAr: '  نبذة  ' });
+    const c = await make({ nameEn: uniqueName('Order C'), showOnHome: false, sortOrder: 9003 });
+    assert(a.status === 201 && b.status === 201 && c.status === 201, 'create failed');
+    assert(b.body.briefAr === 'نبذة', `brief is trimmed, got ${b.body.briefAr}`);
+    const res = await fetch(`${BASE}/partners/${b.body.slug}?lang=ar`);
+    assert(res.status === 200 && res.headers.get('cache-control')?.includes('public'), `detail failed or not a cached public route: ${res.status}`);
+    const detail = await res.json();
+    assert(detail.body.includes('<strong>مهم</strong>') && !detail.body.includes('<script'), `the body must be rendered and sanitised, got ${detail.body}`);
+    assert(detail.hasBody === true && detail.brief === 'نبذة', 'the detail carries the card fields');
+    assert(detail.prev?.slug === a.body.slug && detail.next?.slug === c.body.slug, `prev/next on the page order, got ${JSON.stringify([detail.prev, detail.next])}`);
+
+    const card = (await partnersList()).data.find((p) => p.id === b.body.id);
+    assert(card && card.hasBody === true && !('body' in card) && !('bodyAr' in card), 'the list carries hasBody, never the body');
+
+    const draft = await make({ nameEn: uniqueName('Preview'), isPublished: false });
+    assert((await fetch(`${BASE}/partners/${draft.body.slug}`)).status === 404, 'a draft must 404');
+    const minted = await api('GET', `/admin/preview-token?collection=partners&id=${draft.body.id}`);
+    assert(minted.status === 200, `minting a partners preview token failed: ${minted.status} ${JSON.stringify(minted.body)}`);
+    const preview = await fetch(`${BASE}/partners/${draft.body.slug}?preview=${minted.body.token}`);
+    assert(preview.status === 200 && preview.headers.get('cache-control') === 'private, no-store', `a preview token must unlock the draft, uncached, got ${preview.status} ${preview.headers.get('cache-control')}`);
+    assert((await fetch(`${BASE}/partners/${draft.body.slug}`)).status === 404, 'the preview must not be cached for anonymous readers');
+
+    const slugs = await fetch(`${BASE}/partners/slugs`).then((r) => r.json());
+    assert(Array.isArray(slugs) && slugs.some((s) => s.slug === a.body.slug) && !slugs.some((s) => s.slug === draft.body.slug), '/partners/slugs lists published partners, never drafts');
+    assert(Object.keys(slugs[0]).sort().join() === 'slug,updatedAt', `/partners/slugs entries are {slug, updatedAt}, got ${JSON.stringify(slugs[0])}`);
+  });
+});
+
+test('doc 51 §3.3/§3.5: POST /admin/partners/home-order reorders /home (purged), the home limit caps it, settings round-trip', async () => {
+  const before = (await api('GET', '/admin/settings')).body;
+  await withPartners(async (make) => {
+    const logo = await uploadAltImage();
+    const a = await make({ nameEn: uniqueName('Home A'), logoAssetId: logo.id, homeSortOrder: -20 });
+    const b = await make({ nameEn: uniqueName('Home B'), logoAssetId: logo.id, homeSortOrder: -10 });
+    assert(a.status === 201 && b.status === 201, 'create failed');
+    const ids = (home) => home.partners.map((p) => p.id);
+    const first = ids(await homePartners());
+    assert(first.indexOf(a.body.id) === 0 && first.indexOf(b.body.id) === 1, `homeSortOrder orders /home, got ${first}`);
+
+    const reorder = await api('POST', '/admin/partners/home-order', { body: { ids: [b.body.id, a.body.id] } });
+    assert(reorder.status === 200 && reorder.body.reordered === 2, `home-order failed: ${reorder.status} ${JSON.stringify(reorder.body)}`);
+    const after = ids(await homePartners());
+    assert(after.indexOf(b.body.id) < after.indexOf(a.body.id), `home-order must reorder /home at once (purged), got ${after}`);
+    const row = (await api('GET', `/admin/partners/${b.body.id}`)).body;
+    assert(row.homeSortOrder === 0 && row.sortOrder === b.body.sortOrder, 'home-order writes home_sort_order only, never sort_order');
+
+    for (const body of [{ ids: [] }, { ids: [a.body.id, a.body.id] }, { ids: ['999999999'] }, { ids: ['abc'] }]) {
+      const res = await api('POST', '/admin/partners/home-order', { body });
+      assert(res.status === 400, `home-order ${JSON.stringify(body)} must be 400, got ${res.status}`);
+    }
+    const editor = await editorSession();
+    const asEditor = await api('POST', '/admin/partners/home-order', { body: { ids: [a.body.id, b.body.id] }, session: editor });
+    assert(asEditor.status === 200, `an editor may reorder the landing page, got ${asEditor.status}`);
+
+    try {
+      for (const bad of [0, 25]) {
+        const res = await api('PUT', '/admin/settings', { body: { partnersHomeLimit: bad } });
+        assert(res.status === 400, `partnersHomeLimit ${bad} must be 400, got ${res.status}`);
+      }
+      const set = await api('PUT', '/admin/settings', { body: { partnersHomeLimit: 1, partnersHomeStyle: 'logos', partnersPageIntroAr: 'شركاؤنا **الكرام** <script>x</script>' } });
+      assert(set.status === 200 && set.body.partnersHomeLimit === 1 && set.body.partnersHomeStyle === 'logos', `settings save failed: ${set.status} ${JSON.stringify(set.body)}`);
+      const home = await homePartners();
+      assert(home.partners.length === 1 && home.partnersMeta.style === 'logos', `the home limit caps /home and the style is served, got ${home.partners.length} ${home.partnersMeta.style}`);
+      const page = await fetch(`${BASE}/partners?lang=ar`).then((r) => r.json());
+      assert(page.intro?.includes('<strong>الكرام</strong>') && !page.intro.includes('<script'), `the partners page intro is rendered from settings (purged), got ${page.intro}`);
+    } finally {
+      await api('PUT', '/admin/settings', {
+        body: {
+          partnersHomeLimit: before.partnersHomeLimit,
+          partnersHomeStyle: before.partnersHomeStyle,
+          partnersPageIntroAr: before.partnersPageIntroAr,
+          partnersPageIntroEn: before.partnersPageIntroEn,
+        },
+      });
+    }
+  });
+});
+
+test('doc 51 §3: editing a logo\'s alt text in the media library purges /partners', async () => {
+  await withPartners(async (make) => {
+    const logo = await uploadAltImage();
+    const p = await make({ nameEn: uniqueName('Alt'), logoAssetId: logo.id, showOnHome: false });
+    assert(p.status === 201, `create failed: ${p.status}`);
+    const first = await fetch(`${BASE}/partners/${p.body.slug}?lang=ar`).then((r) => r.json());
+    assert(first.logoAsset?.alt === 'صورة اختبار', `alt before, got ${JSON.stringify(first.logoAsset)}`);
+    await fetch(`${BASE}/partners?limit=48`); // warm the list cache too
+    const patched = await api('PATCH', `/admin/media/${logo.id}`, { body: { altAr: 'شعار جديد' } });
+    assert(patched.status === 200, `alt edit failed: ${patched.status}`);
+    const detail = await fetch(`${BASE}/partners/${p.body.slug}?lang=ar`).then((r) => r.json());
+    assert(detail.logoAsset.alt === 'شعار جديد', `an alt-text edit must purge /partners/:slug, got ${detail.logoAsset.alt}`);
+    const list = await fetch(`${BASE}/partners?limit=48&lang=ar`).then((r) => r.json());
+    assert(list.data.find((x) => x.id === p.body.id)?.logoAsset.alt === 'شعار جديد', 'an alt-text edit must purge /partners');
+  });
+});
+
+test('doc 51 §3: the integrity report lists published partners shown on /home without a logo', async () => {
+  const report = await api('GET', '/admin/media/integrity');
+  assert(report.status === 200 && Array.isArray(report.body.coverage.partnersOnHomeWithoutLogo), `coverage must carry partnersOnHomeWithoutLogo, got ${JSON.stringify(report.body.coverage)}`);
+  // A row saved before migration 015 (no logo, still on /home) — written directly, since the API refuses it now.
+  await withDb(async (db) => {
+    const [res] = await db.query("INSERT INTO partners (slug, name_ar, is_published, show_on_home) VALUES (?, 'قديم', 1, 1)", [`smoke-legacy-${Date.now()}`]);
+    try {
+      const listed = (await api('GET', '/admin/media/integrity')).body.coverage.partnersOnHomeWithoutLogo;
+      assert(listed.includes(String(res.insertId)), 'a published, logo-less partner on /home must be listed');
+      const fix = await api('PATCH', `/admin/partners/${res.insertId}`, { body: { showOnHome: false } });
+      assert(fix.status === 200, `turning showOnHome off must always be possible, got ${fix.status} ${JSON.stringify(fix.body)}`);
+    } finally {
+      await db.query('DELETE FROM partners WHERE id = ?', [res.insertId]);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 
 // Doc 43 T1: withDb() writes and deletes rows directly (auth_tokens,
 // redirects, …), so the database behind it must be a local one. The API is

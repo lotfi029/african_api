@@ -7,13 +7,15 @@ import type { Channel, ChannelType } from '../database/entities/channel.entity.j
 import type { Language, LanguageDirection } from '../database/entities/language.entity.js';
 import type { ProviderSourceType } from '../database/entities/library-item.entity.js';
 import { EMPTY_LIBRARY_COUNTS, type LibraryCounts } from '../languages/library-counts.js';
-import { toPublicAsset, type PublicMediaAsset } from '../media/public-media-asset.js';
+import { ApiProperty, ApiSchema } from '@nestjs/swagger';
+import { toPublicAsset, PublicMediaAssetSchema, type PublicMediaAsset } from '../media/public-media-asset.js';
 import { buildChannelHref, publicIconFor, type ChannelIcon } from '../channels/channel-icons.js';
 import { locationOf } from '../site-settings/site-location.js';
 import type { SiteLocation } from '../site-settings/dto/site-settings.dto.js';
 
-// B0-3: `products` and `partners` have no public controller of their own —
-// GET /home is the only anonymous route that reads them, and it joined
+// B0-3: `products` has no public controller of its own (partners have one
+// since doc 51: partners-public.controller.ts) — GET /home was the only
+// anonymous route that read them, and it joined
 // imageAsset/logoAsset and returned both wholesale. Same fix as the other
 // B0-3 call sites: route the asset through toPublicAsset, drop isPublished/
 // timestamps.
@@ -44,28 +46,132 @@ export function toPublicProduct(product: Product): PublicProduct {
   };
 }
 
+/**
+ * Doc 51 §3.4: the partner card — on /home and GET /partners. The
+ * placement flags and homeSortOrder never reach the wire.
+ */
 export interface PublicPartner {
   id: string;
+  /** The detail page: /partners/:slug. */
+  slug: string;
   nameAr: string;
   nameEn: string | null;
   briefAr: string | null;
   briefEn: string | null;
   logoAsset: PublicMediaAsset | null;
   url: string | null;
+  /** Whether the detail page has a body to show (the body itself is only on the detail route). */
+  hasBody: boolean;
+  /**
+   * Kept for one release: the live web (and its check-contract.mjs) still
+   * reads it. Lists are already in order; dropped once web PR G is live.
+   * @deprecated
+   */
   sortOrder: number;
 }
+
+const hasText = (v: string | null | undefined): boolean => !!v && v.trim() !== '';
 
 export function toPublicPartner(partner: Partner): PublicPartner {
   return {
     id: partner.id,
+    slug: partner.slug,
     nameAr: partner.nameAr,
     nameEn: partner.nameEn,
     briefAr: partner.briefAr,
     briefEn: partner.briefEn,
     logoAsset: toPublicAsset(partner.logoAsset),
     url: partner.url,
+    hasBody: hasText(partner.bodyAr) || hasText(partner.bodyEn),
     sortOrder: partner.sortOrder,
   };
+}
+
+/** Doc 51 §3.4: a neighbour on the partners page, for the detail page's prev/next links. */
+export interface PublicPartnerRef {
+  slug: string;
+  nameAr: string;
+  nameEn: string | null;
+}
+
+export function toPublicPartnerRef(partner: Partner): PublicPartnerRef {
+  return { slug: partner.slug, nameAr: partner.nameAr, nameEn: partner.nameEn };
+}
+
+/** Doc 51 §3.4: GET /partners/:slug — the card plus the rendered body and its neighbours on the partners page. */
+export interface PublicPartnerDetail extends PublicPartner {
+  /** Sanitised HTML rendered from Markdown; null when empty. */
+  bodyAr: string | null;
+  bodyEn: string | null;
+  prev: PublicPartnerRef | null;
+  next: PublicPartnerRef | null;
+}
+
+/** `render` is MarkdownService.render; `partner.logoAsset` must be joined. */
+export function toPublicPartnerDetail(
+  partner: Partner,
+  render: (md: string | null) => string,
+  prev: Partner | null,
+  next: Partner | null,
+): PublicPartnerDetail {
+  return {
+    ...toPublicPartner(partner),
+    bodyAr: hasText(partner.bodyAr) ? render(partner.bodyAr) : null,
+    bodyEn: hasText(partner.bodyEn) ? render(partner.bodyEn) : null,
+    prev: prev ? toPublicPartnerRef(prev) : null,
+    next: next ? toPublicPartnerRef(next) : null,
+  };
+}
+
+/*
+ * Doc 51 §3.4: OpenAPI shapes for the partners routes, listed as the API
+ * emits them before LocaleInterceptor collapses `xAr`/`xEn` into `x`.
+ */
+
+@ApiSchema({ name: 'PublicPartner' })
+export class PublicPartnerSchema implements PublicPartner {
+  @ApiProperty()
+  id: string;
+  @ApiProperty({ description: 'The detail page: /partners/:slug.' })
+  slug: string;
+  @ApiProperty()
+  nameAr: string;
+  @ApiProperty({ type: String, nullable: true })
+  nameEn: string | null;
+  @ApiProperty({ type: String, nullable: true, maxLength: 600 })
+  briefAr: string | null;
+  @ApiProperty({ type: String, nullable: true, maxLength: 600 })
+  briefEn: string | null;
+  @ApiProperty({ type: PublicMediaAssetSchema, nullable: true })
+  logoAsset: PublicMediaAsset | null;
+  @ApiProperty({ type: String, nullable: true, description: 'An http(s) URL.' })
+  url: string | null;
+  @ApiProperty({ description: 'Whether GET /partners/:slug has a body to show.' })
+  hasBody: boolean;
+  @ApiProperty({ deprecated: true, description: 'Doc 51 §3.4: kept for one release; lists are already ordered.' })
+  sortOrder: number;
+}
+
+@ApiSchema({ name: 'PublicPartnerRef' })
+export class PublicPartnerRefSchema implements PublicPartnerRef {
+  @ApiProperty()
+  slug: string;
+  @ApiProperty()
+  nameAr: string;
+  @ApiProperty({ type: String, nullable: true })
+  nameEn: string | null;
+}
+
+@ApiSchema({ name: 'PublicPartnerDetail' })
+export class PublicPartnerDetailSchema extends PublicPartnerSchema implements PublicPartnerDetail {
+  @ApiProperty({ type: String, nullable: true, description: 'Sanitised HTML rendered from Markdown.' })
+  bodyAr: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  bodyEn: string | null;
+  @ApiProperty({ type: PublicPartnerRefSchema, nullable: true, description: 'The previous partner on the partners page.' })
+  prev: PublicPartnerRef | null;
+  @ApiProperty({ type: PublicPartnerRefSchema, nullable: true })
+  next: PublicPartnerRef | null;
 }
 
 // 26-backend-code-review.md §2 LOW / Task 5.5: home.service.ts routed news,
