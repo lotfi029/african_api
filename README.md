@@ -101,8 +101,9 @@ than assume it worked.
 
 ### Database and deployment scripts
 
-Local ones refuse a non-local `DATABASE_URL` host; production ones read
-`.env.production.local`, never `.env`. Your local `.env` must never hold the
+These run locally and refuse a non-local `DATABASE_URL` host. Production is
+reset or updated by importing `scripts/darafrica-production-fresh.sql` in
+phpMyAdmin (`DEPLOYMENT-HOSTINGER.md` §1.4, §3.1). Your local `.env` must never hold the
 production `DATABASE_URL` — that is how `migrations/dev/` reached the live site
 on 29 Sep 2026 (doc 43, doc 45 §1).
 
@@ -112,11 +113,6 @@ on 29 Sep 2026 (doc 43, doc 45 §1).
 | `npm run db:reset` | Drops and recreates the local database, then migrates it. |
 | `npm run schema:check` | Diffs the entities against the live schema (build first); clean on MySQL 8 and MariaDB. |
 | `npm run smoke` | End-to-end suite against the running local API (`SMOKE_ONLY=<regex>` to filter). |
-| `npm run db:prod:verify` | Read-only check of the first production schema import. |
-| `npm run db:prod:verify-041` | Read-only check of a deployment against docs/41 — run after every schema deploy. |
-| `npm run db:prod:audit-content` | Read-only report of published test/fixture content (writes `docs/43a-…md`). |
-| `npm run smoke:prod:041` | **Writes**: one full Beneficiaries round-trip on a deployment, then cleans up (`CONFIRM_PROD_WRITE=yes`). |
-| `npm run media:backfill-sanitize` | Strips EXIF from pre-fix image originals in a downloaded `STORAGE_ROOT` copy (dry run unless `--apply`). |
 
 ## Observability
 

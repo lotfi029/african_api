@@ -28,9 +28,10 @@ connected, so a merge is a release. There is no staging site.
 > `STORAGE_ROOT` was ever relative; (3) export the database (§6); then make
 > the change, and restore `storage/` before the first upload.
 
-> **Release order: database bundle → API → web.** A schema bundle
-> (`scripts/darafrica-production-NNN.sql`) is imported in phpMyAdmin **before**
-> the API that needs it is merged, because the merge is the deploy. Never
+> **Release order: database bundle → API → web.** A schema change ships as a
+> phpMyAdmin bundle (a new `scripts/darafrica-production-NNN.sql`, or a
+> regenerated `darafrica-production-fresh.sql` for a reset — §1.4), imported
+> **before** the API that needs it is merged, because the merge is the deploy. Never
 > merge to `main` before its bundle is imported: on 9 Oct 2026 doc 51 was
 > merged before 014/015 and `/api/v1/home` returned 500 until the API was
 > rolled back. A web PR that needs an API PR deploys after it, never in the
@@ -132,62 +133,31 @@ deletion breaks while everything else keeps working. See the header of
 
 `scripts/migrate.mjs` imports `dotenv`, a devDependency that is not present in
 the deployed runtime, and shared hosting gives no reliable npm over SSH. The
-schema is applied instead by importing
-`scripts/darafrica-production-import.sql` through phpMyAdmin — it is the
-migrations plus the `schema_migrations` / `typeorm_metadata` bookkeeping that
-`migrate.mjs` would otherwise have written. That file's own header carries the
-import and verification steps.
+schema is applied instead by importing a SQL file through phpMyAdmin.
 
-It deliberately omits `migrations/dev/003_dev_sample.sql` (fake content, two
-dev accounts). A phpMyAdmin import has no `NODE_ENV` gate, so the file itself
-is the gate. Do not add it.
+**`scripts/darafrica-production-fresh.sql` — fresh install / reset.** Since
+9 Oct 2026 this is the one production schema file. It **drops and recreates
+every application table** at the current schema (migrations 001–015) with
+configuration seed rows only — languages, document categories, the two
+governance pages, site settings, mail settings and templates, old-site
+redirects, and the `schema_migrations` / `typeorm_metadata` bookkeeping that
+`migrate.mjs` would otherwise have written. Every content table is empty, and
+there is no user: the app creates `BOOTSTRAP_ADMIN_EMAIL` with
+`BOOTSTRAP_ADMIN_PASSWORD` the next time it starts. It is re-runnable, and
+**destroys all content** each time — §3.1 has the steps.
 
-**Migrations after the first import** ship as incremental bundles next to it,
-e.g. `scripts/darafrica-production-005-007.sql` (the hero CTA link and the
-Beneficiaries tables). Each is the new migration files verbatim plus their
-`schema_migrations` rows, and is imported the same way. Import it **before**
-deploying the API that needs it: the new API selects the new columns, so
-started first it fails every `/home` request with "Unknown column". The
-migrations only add things, so the API already running keeps working in the
-meantime. A bundle is not re-runnable — its header says how to resume after a
-failure part-way. Every future bundle carries the same header block: read-only
-queries that show what is already applied, and which section to start from for
-each outcome.
+It deliberately omits `migrations/dev/` (fake content, dev accounts). A
+phpMyAdmin import has no `NODE_ENV` gate, so the file itself is the gate.
 
-`scripts/darafrica-production-008.sql` (the site rename to «جمعية الدعوة
-والتعليم باللغات الأفريقية») is the exception: data only, so it is
-re-runnable and independent of any API deploy. It updates seeded text — mail
-sender names, three mail templates, the library gate title — only where the
-row still holds the original seeded wording; anything an admin already edited
-in the dashboard stays as it is. Its header lists the verification queries.
-
-`scripts/darafrica-production-009.sql` (doc 45 §B1, PDF previews) adds
-`media_assets.preview_ready`. Import it **before** deploying the API that
-reads it. After that deploy, the admin's "Create missing previews" action
-(doc 46 §C3) fills the previews for existing PDFs, and
-`GET /api/v1/admin/media/integrity` (admin only) lists any asset or variant
-whose file is missing from `STORAGE_ROOT` — the list to work through before
-deleting dead rows (doc 45 §A4).
-
-`scripts/darafrica-production-010.sql` (doc 45 §E: licensing, contact and
-donate pages) comes after 009 and before the API that reads it. It turns the
-current `site_settings.licence_no` into an **unpublished** primary licence;
-from then on the licence number and authority are edited on that licence
-(Licences in the admin), and a settings save that tries to change them is
-refused with `MANAGED_BY_LICENCE`. After the deploy: attach the licence
-document and publish it, then set the map location and the donate note in
-Settings.
-
-**Deploy the 010 API together with the frontend's Licences screen (doc 46
-§F).** The moment 010 is imported and this API is live, the licence number
-can no longer be changed in Settings, and the only place to change it —
-Admin → Licences — arrives with that frontend release. Deployed apart, there
-is a window where nobody can change the number from the admin (the site
-keeps showing the current one; nothing breaks). If a change is needed in
-that window, make it in phpMyAdmin on both rows so they stay in step:
-`UPDATE licences SET number = '…' WHERE is_primary = 1;` and
-`UPDATE site_settings SET licence_no = '…' WHERE id = 1;`, then clear the
-API cache (Admin → Cache) or wait for its TTL.
+The file is generated, not hand-written: migrations 001–015 applied with
+production rules (no `migrations/dev/`) to an empty MariaDB 11.8, then
+`mariadb-dump` of the schema plus the data of the seed tables above, with the
+`/*M!999999\- enable the sandbox mode */` line and the `AUTO_INCREMENT=` table
+counters removed. **A future migration** needs, on the database that is live
+by then, either its own incremental bundle (the new migration verbatim plus
+its `schema_migrations` row, imported **before** the API that needs it), or —
+if the content can again be discarded — a regenerated copy of the fresh file.
+Never edit the fresh file by hand.
 
 **Never point a dev `.env` at this database.** On 29 Sep 2026 a developer
 `.env` held the production database credentials next to `NODE_ENV=development`, and a
@@ -197,16 +167,10 @@ content and two dev accounts — into the live site (doc 43 Step 0). Since doc 4
 - `migrate.mjs` refuses any non-local `DATABASE_URL` host unless `ALLOW_REMOTE_MIGRATE=yes`,
   and never applies `migrations/dev/` to a non-local host, whatever `NODE_ENV` says.
 - `npm run smoke` and `npm run db:reset` refuse a non-local `DATABASE_URL` host outright.
-- Production credentials live only in `.env.production.local` (git-ignored). The
-  scripts meant for production (`db:prod:verify-041`, `db:prod:audit-content`,
-  `smoke:prod:041`, `media:backfill-sanitize`) read that file and **never**
-  `.env`; the plain `.env` is for the local database only (copy `.env.example`).
-
-Remote MySQL is enabled on this database, so the import can also be run from a
-developer machine — see §3.1. That is the better route: phpMyAdmin reports a
-partial import as a success, and the checks that matter here (collation,
-seeded row counts, the generated-column expression) are ones you have to run
-by hand afterwards either way.
+- No script in this repository connects to production any more (the one-off
+  production tools were removed on 9 Oct 2026). The plain `.env` is for the
+  local database only (copy `.env.example`); production credentials live only
+  in hPanel and your password manager.
 
 ### 1.5 One process, deliberately
 
@@ -312,9 +276,7 @@ The ones that bite:
   from **outside** Hostinger (Remote MySQL, your own machine); using the
   loopback address from the app avoids the network hop and any dependence on
   the Remote MySQL allowlist. Use `127.0.0.1`, not `localhost`, which can
-  resolve to IPv6 `::1` where the database user may have no grant. Scripts
-  run from your own machine (`backfill-partner-slugs.mjs`, verify-041) keep
-  using `srv2081.hstgr.io` through `.env.production.local`.
+  resolve to IPv6 `::1` where the database user may have no grant.
 
 - **`APP_ENCRYPTION_KEY`** encrypts the stored SMTP password with AES-256-GCM.
   It is **permanent**: rotating it makes the saved password unreadable and mail
@@ -347,60 +309,34 @@ The ones that bite:
 6. **Verify** — §4. Do not skip it; a successful build tells you almost
    nothing, which is what §1.1 cost.
 
-### 3.1 Importing the schema
-
-**Status: done.** The schema was imported on 21 September 2026 against the
-host's MariaDB 11.8.9 — 29 tables, all checks passing. What follows is the
-procedure, kept for a rebuild or a second environment.
+### 3.1 Fresh install / reset of the database
 
 The database itself already exists (`u915282432_african_db`, created in
-hPanel). What follows applies the schema and reference content to it.
+hPanel). `npm run migrate` is not an option here (§1.4); import
+`scripts/darafrica-production-fresh.sql` instead. **It deletes all content** —
+on a database that holds anything you want, take the §6 backup pair first.
 
-`npm run migrate` is not an option here (§1.4). Use one of these two.
+1. Optional: hPanel → Databases → phpMyAdmin → `u915282432_african_db` →
+   Export → Quick → SQL.
+2. In phpMyAdmin, select `u915282432_african_db`, confirm the default
+   collation is `utf8mb4_unicode_ci` under Operations, then Import →
+   `scripts/darafrica-production-fresh.sql`.
+3. Check, in the SQL tab: `SELECT COUNT(*) FROM schema_migrations;` → 14,
+   `SELECT COUNT(*) FROM posts;` → 0, `SELECT COUNT(*) FROM users;` → 0.
+   phpMyAdmin reports success even on a partial import, so do not skip this.
+4. hPanel → the API website → Node.js → **restart** the app. On start it
+   creates the admin from `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD`
+   and its in-memory cache starts empty. Then purge the site cache.
+5. Optional: File Manager → empty the `STORAGE_ROOT` folder (§1.2) — no row
+   points at those files any more.
+6. `GET /health/ready` → 200 with `"schema":"up"`; sign in to the dashboard as
+   the bootstrap admin (`SELECT COUNT(*) FROM users;` → 1).
 
-**Preferred — from your machine, over the remote connection.** Remote MySQL
-is already enabled for this database. Set the credentials in your shell (not
-on the command line, where they reach your shell history) and run:
-
-```bash
-DATABASE_URL='mysql://u915282432_african_api:...@srv2081.hstgr.io:3306/u915282432_african_db' \
-npm run db:prod:import
-```
-
-`scripts/import-production-db.mjs` refuses to run over a database that already
-holds tables (the SQL is one-shot `CREATE TABLE`, not an idempotent
-migration), applies the file, and then checks everything the SQL file's header
-says to check: table count, that every table collates `utf8mb4_unicode_ci`,
-that the content tables are empty, that `doc_categories` has 4 rows and
-`languages` is seeded, and that `typeorm_metadata` matches the server's own
-normalisation of the `meetings.meeting_year` expression.
-
-Re-run the read-only half at any time:
-
-```bash
-DATABASE_URL='mysql://...' npm run db:prod:verify
-```
-
-Tested end to end against MariaDB 10.11.19 and 11.8.9 (the host's version)
-before first use: the import applies cleanly on both and produces 29 tables
-(27 plus the two bookkeeping ones). Both versions normalise the
-`meetings.meeting_year` expression identically, so the caveat in the SQL
-file's header about differing normalisation did not bite.
-
-Credentials go in the shell's environment, never on the command line or in a
-committed file. A password typed at a PowerShell prompt is saved to
-PSReadLine's history file — if one leaks, rotate it in hPanel and update the
-password inside the site's `DATABASE_URL` variable in the same sitting, because remote access to
-this database is open to `%`.
-
-**Alternative — phpMyAdmin.** Open it from hPanel → Databases → phpMyAdmin,
-select `u915282432_african_db`, confirm the default collation is
-`utf8mb4_unicode_ci` under Operations, then Import →
-`scripts/darafrica-production-import.sql` (61 KB, well under the upload
-limit). phpMyAdmin will report success even on a partial import, so run the
-row counts and the `information_schema` collation query from the file's own
-header afterwards — or just run `npm run db:prod:verify`, which is the same
-checks without the clicking.
+Tested before first use (9 Oct 2026, MariaDB 11.8): imported twice over a
+database holding the full dev sample, the schema came out identical to a clean
+`npm run migrate`, every content table empty; the API in production mode then
+created the admin, reported `schema: up`, served every public route, and
+accepted an upload and a new partner.
 
 ---
 
@@ -438,54 +374,11 @@ deploy is the only real test of §1.2.
 
 ### 4.1 After every deploy that touches the schema
 
-```bash
-npm run build
-npm run db:prod:verify-041
-```
-
-Read-only: `SELECT`/`information_schema` queries and HTTP `GET`s, nothing else.
-It checks the `schema_migrations` rows, the docs/41 columns, tables, indexes,
-foreign keys and `CHECK`s (read from the migration files themselves),
-collations, the `typeorm_metadata` expression, the public routes the frontend
-relies on, and a real PDF's `Content-Disposition` both ways. It also fails if
-the dev fixture or its accounts are present. Where the fix is a statement, it
-prints the statement for phpMyAdmin — it never runs one. Exits non-zero on any
-FAIL.
-
-Credentials come from `.env.production.local` (`DATABASE_URL`, optionally
-`API_ORIGIN`); your IP must be allowed
-under hPanel → Databases → Remote MySQL.
-
-### 4.2 After a deploy that changes a write path — optional
-
-```bash
-CONFIRM_PROD_WRITE=yes npm run smoke:prod:041
-```
-
-This one **writes**: it runs the whole Beneficiaries flow once as an admin —
-upload an image and a PDF, draft, preview, publish, rename, unpublish — checking
-the public side anonymously at each step, then deletes everything it created
-(post, both files, the redirect) even when a step fails, and lists anything it
-could not remove. Everything it creates is marked `[smoke-041 <timestamp>]`;
-audit-log rows stay, by design. It needs `API_ORIGIN`, `ADMIN_EMAIL` and
-`ADMIN_PASSWORD` (an admin account) in `.env.production.local`, prints the
-target and waits 5 seconds before starting (Ctrl-C to abort; a Ctrl-C after
-that still cleans up), and signs in once.
-
-Run it at a quiet time: while published, the test post shows in `/home`'s
-`beneficiaries.latest` for a few seconds.
-
-### 4.3 Content audit — report only
-
-```bash
-npm run db:prod:audit-content
-```
-
-Writes `docs/43a-production-content-audit.md` (in the parent docs folder, not
-this repo): every published row that looks like test or fixture content, the
-orphaned-media count, and unavailable library items. It changes nothing and
-generates no SQL — unpublish what should go through the dashboard, so each
-change is audit-logged and reversible.
+`GET /health` shows the running `commit` and the database's `lastMigration`;
+`GET /health/ready` must report `"schema":"up"` (200). `behind` (503) means
+the code expects a migration the database does not have yet: import its
+bundle, or roll the API back (§5). `GET /api/v1/admin/media/integrity` (admin
+only) lists any asset or variant whose file is missing from `STORAGE_ROOT`.
 
 ---
 
@@ -521,38 +414,3 @@ Files → Backups lists the automatic backups and their schedule, which depends
 on the hosting plan. Confirm there that it covers both the files and this
 database, and how far back it goes — then decide whether the manual pair above
 is needed before every risky change or only occasionally.
-
----
-
-## 7. Backfilling image originals (EXIF) — optional, one-off
-
-Images uploaded before the EXIF fix still hold their EXIF in the stored
-original — possibly GPS coordinates — and a portrait photo's WebP variants may
-be sideways (the old pipeline ignored the orientation flag).
-`npm run media:backfill-sanitize` fixes both. Node cannot run on the host, so
-it runs locally against a copy of the files plus the remote database:
-
-1. Take the backup pair from §6 first.
-2. Download the files: File Manager → compress `STORAGE_ROOT` → download →
-   unzip to, say, `D:\backfill\assets-root` (the folder whose `assets/YYYY/MM/…`
-   paths match `media_assets.storage_key`).
-3. `npm run build`, then a dry run — it lists what it would change and writes
-   nothing:
-   ```bash
-   npm run media:backfill-sanitize -- --root D:/backfill/assets-root
-   ```
-4. Apply. Files are rewritten first, then the database rows (sizes and
-   dimensions; `checksum_sha256` is kept on purpose, so re-uploading the same
-   original still deduplicates):
-   ```bash
-   CONFIRM_PROD_WRITE=yes npm run media:backfill-sanitize -- --root D:/backfill/assets-root --apply
-   ```
-5. **Upload the folder back straight away** (compress, upload, extract over
-   `STORAGE_ROOT`) — until you do, the database describes bytes the server does
-   not have yet.
-6. Spot-check a few `/files/<publicId>` URLs of affected images, and run the dry
-   run once more: it should report nothing to do.
-
-The public URLs do not change. A browser or CDN that cached one of these files
-under its one-year `immutable` header may keep showing the old bytes until that
-cache clears — acceptable for this fix, and nothing on the server can force it.
