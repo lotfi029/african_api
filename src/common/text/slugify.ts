@@ -39,15 +39,19 @@ export async function generateUniqueSlug<E extends { id: string; slug: string }>
   titleAr: string | null | undefined,
   fallback: string,
   reserved: ReadonlySet<string> = new Set(),
+  maxLength = Number.POSITIVE_INFINITY,
 ): Promise<string> {
   const base = slugBase(titleEn, titleAr) || fallback;
-  let candidate = base;
+  // AFRICA-FIX 1.3: the `-N` suffix must fit the column too; a 191-character
+  // English name used twice was a 500 on the second create.
+  const fit = (suffix: string) => `${base.slice(0, maxLength - suffix.length).replace(/-+$/, '')}${suffix}`;
+  let candidate = fit('');
   let i = 2;
   // Doc 49: a reserved slug (one a sibling static route would shadow, e.g.
   // `GET /news/slugs`) is treated exactly like a taken one.
   // eslint-disable-next-line no-await-in-loop -- sequential by design: each check depends on the last candidate
   while (reserved.has(candidate) || (await repo.exists({ where: { slug: candidate } as object }))) {
-    candidate = `${base}-${i++}`;
+    candidate = fit(`-${i++}`);
   }
   return candidate;
 }

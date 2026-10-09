@@ -78,7 +78,7 @@ export class PartnersController extends BasePartnersController {
     // if there is one. The doc 52 form always sends it.
     const dto = (input.showOnHome === undefined ? { ...input, showOnHome: Boolean(input.logoAssetId) } : input) as CreatePartnerDto;
     if (slugBase(dto.nameEn, null)) {
-      const slug = await generateUniqueSlug(this.repo, dto.nameEn, null, '', RESERVED_PARTNER_SLUGS);
+      const slug = await generateUniqueSlug(this.repo, dto.nameEn, null, '', RESERVED_PARTNER_SLUGS, 191);
       return super.create({ ...dto, slug } as unknown as CreatePartnerDto, req);
     }
 
