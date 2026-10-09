@@ -5264,6 +5264,30 @@
         ]
       }
     },
+    "/governance/member-ids": {
+      "get": {
+        "operationId": "GovernanceController_memberIds",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicMemberSitemapEntry"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Governance"
+        ]
+      }
+    },
     "/governance/members/{id}": {
       "get": {
         "operationId": "GovernanceController_member",
@@ -9252,7 +9276,8 @@
           },
           "hasProfile": {
             "type": "boolean",
-            "description": "True when a brief or a body exists in either language."
+            "deprecated": true,
+            "description": "Doc 51 §2: always true — every member has a profile page. Dropped in a later release."
           }
         },
         "required": [
@@ -9426,6 +9451,27 @@
           "count"
         ]
       },
+      "PublicMemberSitemapEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bodySlug": {
+            "type": "string",
+            "description": "The governance body the member belongs to (assembly | board)."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "bodySlug",
+          "updatedAt"
+        ]
+      },
       "PublicMemberBodyRef": {
         "type": "object",
         "properties": {
@@ -9504,7 +9550,8 @@
           },
           "hasProfile": {
             "type": "boolean",
-            "description": "True when a brief or a body exists in either language."
+            "deprecated": true,
+            "description": "Doc 51 §2: always true — every member has a profile page. Dropped in a later release."
           },
           "bodyAr": {
             "type": "string",

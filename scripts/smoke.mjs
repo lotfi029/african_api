@@ -2799,7 +2799,8 @@ test('doc 49 §3: a member profile — brief/body/phone/email on create, the lis
     assert(card && card.brief === 'نبذة قصيرة' && card.hasProfile === true && card.phone === '+966 (11) 555-0100' && card.email === 'chair@example.org', `the card must carry brief (en falls back to ar), contacts and hasProfile, got ${JSON.stringify(card)}`);
     assert(card.role === 'Chair', `role is the job title, collapsed, got ${card.role}`);
     assert(!('body' in card) && !('bodyAr' in card), 'the list must not carry the body');
-    assert(list.members.find((x) => x.id === bare.body.id)?.hasProfile === false, 'a member with no brief or body has no profile');
+    // Doc 51 §2: every member has a profile page now — hasProfile is always true (deprecated).
+    assert(list.members.find((x) => x.id === bare.body.id)?.hasProfile === true, 'a member with no brief or body still has a profile (doc 51 §2)');
 
     const res = await fetch(`${BASE}/governance/members/${m.id}?lang=ar`);
     assert(res.status === 200, `detail failed: ${res.status}`);
@@ -3406,6 +3407,62 @@ test('doc 51 §1.4: GET /admin/overview lists documentsByCategory for every cate
   } finally {
     await api('DELETE', `/admin/documents/${draft.body.id}`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Doc 51 — a profile for every member (PR F)
+
+test('doc 51 §2: a member with no brief or body still has a profile page — 200 and hasProfile: true on the card and the detail', async () => {
+  await withGovernanceBody(async (gb) => {
+    const bare = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'عضو بلا نبذة', roleAr: 'عضو', isPublished: true } });
+    assert(bare.status === 201, `create failed: ${bare.status} ${JSON.stringify(bare.body)}`);
+    const card = (await fetch(`${BASE}/governance/bodies/${gb.slug}/members`).then((r) => r.json())).members.find((m) => m.id === bare.body.id);
+    assert(card?.hasProfile === true, `the card says hasProfile: true, got ${JSON.stringify(card)}`);
+    const res = await fetch(`${BASE}/governance/members/${bare.body.id}?lang=ar`);
+    assert(res.status === 200, `a member with no brief or body must still get a profile page, got ${res.status}`);
+    const detail = await res.json();
+    assert(detail.hasProfile === true && detail.body === null && detail.brief === null && detail.name === 'عضو بلا نبذة', `the detail serves the card fields with an empty body, got ${JSON.stringify(detail)}`);
+  });
+});
+
+test('doc 51 §2: GET /governance/member-ids lists published members of published bodies only, as {id, bodySlug, updatedAt}', async () => {
+  await withGovernanceBody(async (gb) => {
+    const live = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'منشور', roleAr: 'عضو', isPublished: true } });
+    const draft = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'مسودة', roleAr: 'عضو', isPublished: false } });
+    assert(live.status === 201 && draft.status === 201, `create failed: ${live.status} ${draft.status}`);
+    const res = await fetch(`${BASE}/governance/member-ids`);
+    assert(res.status === 200 && res.headers.get('cache-control')?.includes('public'), `member-ids failed or is not a cached public route: ${res.status} ${res.headers.get('cache-control')}`);
+    const ids = await res.json();
+    assert(Array.isArray(ids), 'member-ids must be an array');
+    const entry = ids.find((e) => e.id === live.body.id);
+    assert(entry && entry.bodySlug === gb.slug && !Number.isNaN(Date.parse(entry.updatedAt)) && Object.keys(entry).sort().join() === 'bodySlug,id,updatedAt', `a published member is listed as {id, bodySlug, updatedAt}, got ${JSON.stringify(entry)}`);
+    assert(!ids.some((e) => e.id === draft.body.id), 'an unpublished member must not be listed');
+  });
+  await withGovernanceBody(
+    async (gb) => {
+      const member = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'عضو', roleAr: 'عضو', isPublished: true } });
+      assert(member.status === 201, `create failed: ${member.status}`);
+      const ids = await fetch(`${BASE}/governance/member-ids`).then((r) => r.json());
+      assert(!ids.some((e) => e.id === member.body.id), 'a published member of an unpublished body must not be listed');
+    },
+    { isPublished: false },
+  );
+});
+
+test('doc 51 §2: the integrity report lists published members with no brief in either language', async () => {
+  await withGovernanceBody(async (gb) => {
+    const bare = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'بلا نبذة', roleAr: 'عضو', isPublished: true } });
+    const briefEn = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'نبذة إنجليزية', roleAr: 'عضو', briefEn: 'A short bio', isPublished: true } });
+    const draft = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'مسودة', roleAr: 'عضو', isPublished: false } });
+    assert(bare.status === 201 && briefEn.status === 201 && draft.status === 201, 'member create failed');
+    const report = await api('GET', '/admin/media/integrity');
+    assert(report.status === 200, `integrity report failed: ${report.status}`);
+    const list = report.body.coverage.membersWithoutBrief;
+    assert(Array.isArray(list), `coverage must carry membersWithoutBrief, got ${JSON.stringify(report.body.coverage)}`);
+    assert(list.includes(bare.body.id), 'a published member with no brief must be listed');
+    assert(!list.includes(briefEn.body.id), 'a brief in either language is enough');
+    assert(!list.includes(draft.body.id), 'a draft is not listed');
+  });
 });
 
 // ---------------------------------------------------------------------------
