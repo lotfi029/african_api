@@ -5,6 +5,11 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import type { DataSource } from 'typeorm';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
+import { resolveStorageRoot } from '../config/storage-root.js';
+import { readBuildInfo } from './build-info.js';
+import { latestApplied, schemaState, type SchemaState } from './schema-version.js';
+
+const SCHEMA_QUERY_TIMEOUT_MS = 2000;
 
 @Injectable()
 export class HealthService {
@@ -22,6 +27,40 @@ export class HealthService {
     }
   }
 
+  commit(): string {
+    return readBuildInfo().commit;
+  }
+
+  /** AFRICA-FIX H5: the highest real migration recorded in schema_migrations, or null if the database can't be read. */
+  async lastMigration(): Promise<string | null> {
+    try {
+      const rows = await withTimeout(this.dataSource.query<{ version: string }[]>('SELECT version FROM schema_migrations'), SCHEMA_QUERY_TIMEOUT_MS);
+      return latestApplied(
+        rows.map((r) => String(r.version)),
+        readBuildInfo().devMigrations,
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  /** `up`/`ahead`/`behind` against what this build expects; null when either side is unknown. */
+  async schema(): Promise<{ state: SchemaState | null; applied: string | null; expected: string | null }> {
+    const expected = readBuildInfo().expectedMigration;
+    const applied = await this.lastMigration();
+    return { state: applied === null ? null : schemaState(applied, expected), applied, expected };
+  }
+
+  /**
+   * AFRICA-FIX H2: booleans only, never the path (readiness is public).
+   * `absolute`: STORAGE_ROOT was configured as an absolute path.
+   * `outsideBuilds`: it does not resolve into a Hostinger build folder.
+   */
+  storageLocation(): { absolute: boolean; outsideBuilds: boolean } {
+    const info = resolveStorageRoot(this.env.STORAGE_ROOT);
+    return { absolute: !info.configuredRelative, outsideBuilds: info.outsideBuilds };
+  }
+
   /** Storage is "up" when STORAGE_ROOT exists (or can be created) and is writable. */
   async checkStorage(): Promise<boolean> {
     try {
@@ -34,4 +73,12 @@ export class HealthService {
       return false;
     }
   }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }

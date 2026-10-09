@@ -12,27 +12,42 @@ import { Public } from '../auth/decorators/public.decorator.js';
 export class HealthController {
   constructor(private readonly health: HealthService) {}
 
+  /**
+   * AFRICA-FIX H5: which code is running and which migration the database is
+   * at, public on purpose (a 7-character sha and a filename, no secrets), so
+   * a deploy that skips its migration is visible in seconds. Always 200:
+   * `lastMigration` is null when the database is down.
+   */
   @Public()
   @Get()
-  liveness(): { status: string } {
-    return { status: 'ok' };
+  async liveness(): Promise<{ status: string; commit: string; lastMigration: string | null }> {
+    return { status: 'ok', commit: this.health.commit(), lastMigration: await this.health.lastMigration() };
   }
 
   @Public()
   @Get('ready')
   async readiness(@Res() res: Response): Promise<void> {
-    const [database, storage] = await Promise.all([
+    const [database, storage, schema] = await Promise.all([
       this.health.checkDatabase(),
       this.health.checkStorage(),
+      this.health.schema(),
     ]);
-    const allUp = database && storage;
+    // AFRICA-FIX H5: code deployed before its migration (9 Oct) is `behind`
+    // and fails readiness. `ahead` is fine: a code rollback leaves the
+    // database legitimately newer than the code.
+    const allUp = database && storage && schema.state !== 'behind';
 
     res.status(allUp ? 200 : 503).json({
       status: allUp ? 'ok' : 'degraded',
       checks: {
         database: database ? 'up' : 'down',
         storage: storage ? 'up' : 'down',
+        schema: schema.state ?? 'unknown',
       },
+      schema: { applied: schema.applied, expected: schema.expected },
+      // AFRICA-FIX H2: where the storage root points, as booleans. Does not
+      // change the status: a relative root works until the next deploy.
+      storage: { writable: storage, ...this.health.storageLocation() },
     });
   }
 }

@@ -16,6 +16,29 @@ Target as of 21 September 2026:
 **Pushing to `main` deploys to production.** Git auto-deployment is already
 connected, so a merge is a release. There is no staging site.
 
+> **Never delete or recreate the `api.africadawah.org` website without first
+> backing up `domains/api.africadawah.org/storage/`.** Uploaded files live
+> only on this server's disk; the database keeps just the rows that point at
+> them. The website was recreated on 1 Oct 2026 and every image uploaded
+> before that was lost from disk while its `media_assets` row survived, so
+> each one returned 404 (AFRICA-FIX, `KNOWN-ISSUES.md` #7). Before any
+> delete, recreate or hosting-plan change: (1) File Manager → compress
+> `domains/api.africadawah.org/storage/` and download it; (2) also copy the
+> `var/assets` folder out of every `hbuilds/versions/*` folder (§1.2), in case
+> `STORAGE_ROOT` was ever relative; (3) export the database (§6); then make
+> the change, and restore `storage/` before the first upload.
+
+> **Release order: database bundle → API → web.** A schema bundle
+> (`scripts/darafrica-production-NNN.sql`) is imported in phpMyAdmin **before**
+> the API that needs it is merged, because the merge is the deploy. Never
+> merge to `main` before its bundle is imported: on 9 Oct 2026 doc 51 was
+> merged before 014/015 and `/api/v1/home` returned 500 until the API was
+> rolled back. A web PR that needs an API PR deploys after it, never in the
+> same sitting before it. After an API deploy, `GET /health` shows the
+> running `commit` and the database's `lastMigration`, and `/health/ready`
+> reports `checks.schema` (`behind` = 503: the code expects a migration the
+> database does not have yet; `ahead` = 200: normal after a code rollback).
+
 ---
 
 ## 1. Things about this host that the code has to accommodate
@@ -72,6 +95,29 @@ assets while bypassing the application.
 **Verify this before any real content is uploaded.** Recovering orphaned
 assets afterwards means matching `storage_key` values against old build
 directories by hand.
+
+**Before changing `STORAGE_ROOT`** (or if it was ever relative), collect the
+files first: in File Manager, open every folder under
+`domains/api.africadawah.org/hbuilds/versions/`, find its `var/assets` folder
+and copy it to `domains/api.africadawah.org/storage-recovered/<version-uuid>/`,
+keeping the `YYYY/MM/<uuid>.<ext>` layout, then merge those trees into the new
+root. Copy the running version's `var/assets` into the new root **before** the
+restart that switches to it, or files that work today stop being served. The
+exact location of `var/assets` inside a version folder was not confirmed when
+this was written; record the real path here once seen:
+`hbuilds/versions/<uuid>/` + _`(fill in)`_.
+
+Since AFRICA-FIX H2 the app checks this itself: boot logs
+`STORAGE_ROOT resolves to <absolute path>` once, and in production logs an
+**ERROR** citing this section when the value is relative or the path contains
+`/hbuilds/`. `GET /health/ready` adds `storage: {writable, absolute,
+outsideBuilds}` (booleans only). `writable` alone only proves the folder
+exists: the real test is that an image uploaded before a deploy is still
+served after it.
+
+A file that is missing on disk logs one `WARN` line per request with
+`reason: "file-missing"` and its `storageKey` (H1); `GET
+/api/v1/admin/media/integrity` lists every one, with a `summary` of the counts.
 
 ### 1.3 MariaDB, not MySQL 8
 
@@ -259,6 +305,16 @@ The ones that bite:
   password that means something in a URL — `@ : / ? # % &` and so on — must be
   percent-encoded, or the boot check rejects it / the login fails. Get the
   encoded form with `node -e "console.log(encodeURIComponent(process.argv[1]))" 'the-password'`.
+
+  *Optional (recommended):* the app runs on the same server as the database,
+  so from inside Hostinger the host can be `127.0.0.1:3306` instead of
+  `srv2081.hstgr.io:3306`. `srv2081.hstgr.io` is the address for connections
+  from **outside** Hostinger (Remote MySQL, your own machine); using the
+  loopback address from the app avoids the network hop and any dependence on
+  the Remote MySQL allowlist. Use `127.0.0.1`, not `localhost`, which can
+  resolve to IPv6 `::1` where the database user may have no grant. Scripts
+  run from your own machine (`backfill-partner-slugs.mjs`, verify-041) keep
+  using `srv2081.hstgr.io` through `.env.production.local`.
 
 - **`APP_ENCRYPTION_KEY`** encrypts the stored SMTP password with AES-256-GCM.
   It is **permanent**: rotating it makes the saved password unreadable and mail

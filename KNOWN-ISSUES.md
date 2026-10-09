@@ -48,3 +48,26 @@ live tripwire remain the accurate source of truth for the public surface until t
 
 Every list endpoint — public and admin, including the CRUD kernel and `admin/audit` (which used to
 return `{rows,...}`) — now returns `{data, total, page, limit}`. Fixed in B3-2.
+
+## 7. 9 Oct 2026: images 404 after the site was recreated, and code deployed before its migrations — guarded
+
+Two separate faults, found together:
+
+- **Files missing on disk.** The `api.africadawah.org` website was recreated on 1 Oct. Uploaded files
+  live only on disk (or in a build folder, if `STORAGE_ROOT` was relative); the `media_assets` rows
+  survived in the database, so every older image returned 404 from `/files/<id>/<variant>`, which
+  looks identical for a missing row, an unpublished asset, a missing variant row and a missing file.
+  Recovery is an operations task (restore from a backup, old build folders, or re-upload the
+  byte-identical original, which rebuilds it under the same public id).
+- **Code ahead of the database.** Doc 51 (#19-#21) was merged to `main`, which deploys, before
+  bundles 014/015 were imported; `/api/v1/home` and `/api/v1/partners` returned 500 while
+  `/health/ready` still said 200. Rolled back and reverted (AFRICA-FIX-0).
+
+Guards added (AFRICA-FIX Part 2): each `/files` 404 now logs its reason (H1, `file-missing` with the
+`storageKey` at WARN); boot logs the resolved `STORAGE_ROOT` and an ERROR in production when it is
+relative or inside `/hbuilds/`, and `/health/ready` reports `storage: {writable, absolute,
+outsideBuilds}` (H2); the integrity report has a `summary` (H3); `/health` shows `commit` and
+`lastMigration`, and `/health/ready` returns 503 with `checks.schema: "behind"` when the code expects a
+migration the database lacks (H5). The release order (bundle → API → web) and the storage backup rule
+are now at the top of `DEPLOYMENT-HOSTINGER.md`.
+
