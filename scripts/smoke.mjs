@@ -3589,6 +3589,12 @@ test('doc 51 §3.3 (D5): a logo is required to publish a partner shown on the la
     assert(draft.status === 201, `a draft needs no logo, got ${draft.status}`);
     const publish = await api('PATCH', `/admin/partners/${draft.body.id}/publish`, { body: {} });
     assert(publish.status === 409, `publishing it on the landing page without a logo must be 409, got ${publish.status}`);
+    // AFRICA-FIX 1.2g: the pre-doc-52 admin form never sends showOnHome. Omitted, it follows the logo,
+    // so that form can still create and edit a published partner without one.
+    const legacy = await make({ nameAr: 'شريك بلا شعار من النموذج القديم', nameEn: uniqueName('Legacy no logo') });
+    assert(legacy.status === 201 && legacy.body.showOnHome === false, `omitted showOnHome with no logo must be 201 and off the landing page, got ${legacy.status} ${legacy.body.showOnHome}`);
+    const legacyEdit = await api('PATCH', `/admin/partners/${legacy.body.id}`, { body: { nameAr: 'شريك بلا شعار — تعديل', briefAr: 'نبذة' } });
+    assert(legacyEdit.status === 200, `editing it without the flag must pass, got ${legacyEdit.status} ${JSON.stringify(legacyEdit.body)}`);
   });
 });
 

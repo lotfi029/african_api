@@ -69,7 +69,14 @@ export class PartnersController extends BasePartnersController {
    * stray digits (`شريك 3` → `3`).
    */
   @HttpPost()
-  override async create(@Body() dto: CreatePartnerDto, @Req() req: RequestContext): Promise<Partner> {
+  override async create(@Body() input: CreatePartnerDto, @Req() req: RequestContext): Promise<Partner> {
+    // AFRICA-FIX 1.2g: a client that predates doc 51 (african_web@79dc2ad,
+    // live until the doc 52 web is redeployed) never sends `showOnHome`.
+    // The column defaults to 1, and D5 then refuses a published partner with
+    // no logo, so every logo-less create from that form would be a 409.
+    // When the flag is omitted it follows the logo: on the landing page only
+    // if there is one. The doc 52 form always sends it.
+    const dto = (input.showOnHome === undefined ? { ...input, showOnHome: Boolean(input.logoAssetId) } : input) as CreatePartnerDto;
     if (slugBase(dto.nameEn, null)) {
       const slug = await generateUniqueSlug(this.repo, dto.nameEn, null, '', RESERVED_PARTNER_SLUGS);
       return super.create({ ...dto, slug } as unknown as CreatePartnerDto, req);

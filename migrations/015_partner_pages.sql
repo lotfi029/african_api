@@ -9,8 +9,9 @@
 -- 2. partners: slug (unique, backfilled `partner-<id>`; the API's
 --    scripts/backfill-partner-slugs.mjs rewrites those to name-based slugs),
 --    brief widened 255 → 600, body_ar/body_en (Markdown, the detail page),
---    show_on_home / show_on_page placement flags, home_sort_order (the
---    landing page's own order, copied from sort_order).
+--    show_on_home / show_on_page placement flags (show_on_home starts at 0
+--    for a partner with no logo, D5), home_sort_order (the landing page's
+--    own order, copied from sort_order).
 -- 3. site_settings: the landing-page section's limit and style, and the
 --    partners page intro.
 --
@@ -37,6 +38,12 @@ ALTER TABLE partners
   ADD COLUMN home_sort_order INT          NOT NULL DEFAULT 0 AFTER show_on_page;
 
 UPDATE partners SET home_sort_order = sort_order;
+-- AFRICA-FIX 1.2g: a partner with no logo starts off the landing page. D5
+-- refuses to save a published partner shown there without a logo, so
+-- leaving the column default (1) would make every logo-less partner
+-- uneditable, including from the pre-doc-52 admin form, which never sends
+-- the flag. Before the slug backfill so the bundle can guard it the same way.
+UPDATE partners SET show_on_home = 0 WHERE logo_asset_id IS NULL AND slug IS NULL;
 UPDATE partners SET slug = CONCAT('partner-', id) WHERE slug IS NULL;
 
 ALTER TABLE partners

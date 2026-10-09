@@ -67,15 +67,18 @@
 --   (d) 6 rows, (e) 4 rows and (f) 1 row                → nothing to do
 --   otherwise                                           → import the whole file
 --
---   (c) lists published partners with no logo. They stay on the landing
---   page after this import (show_on_home defaults to 1), but from this
---   release the API refuses to save a partner shown on the landing page
---   without a logo (doc 51 D5). Give each a logo, or untick "show on the
---   landing page", the next time it is edited.
+--   (c) lists published partners with no logo. This import sets their
+--   show_on_home to 0 (AFRICA-FIX 1.2g): from this release the API refuses
+--   to save a partner shown on the landing page without a logo (doc 51 D5),
+--   so leaving them on it would make each one impossible to edit, including
+--   from the admin form running today. They stay on the partners page; give
+--   one a logo and tick "show on the landing page" to bring it back.
 --
 -- AFTER IMPORTING — verify:
 --   SELECT id, slug, url, show_on_home, show_on_page, home_sort_order, sort_order FROM partners ORDER BY id;
---     -- every slug is partner-<id>; home_sort_order = sort_order; no url without http(s)://
+--     -- every slug is partner-<id>; home_sort_order = sort_order; no url without http(s)://;
+--     -- show_on_home = 0 exactly for the rows (c) listed (no logo)
+--   SELECT COUNT(*) FROM partners WHERE show_on_home = 1 AND logo_asset_id IS NULL;  -- 0
 --   SHOW INDEX FROM partners WHERE Key_name IN ('uq_partners_slug','ix_partners_home');  -- 1 + 3 rows
 --   SELECT partners_home_limit, partners_home_style FROM site_settings;  -- 8, cards
 --   SELECT version FROM schema_migrations WHERE version = '015_partner_pages.sql';  -- 1 row
@@ -110,6 +113,8 @@ ALTER TABLE partners
 -- Only rows still without a slug, i.e. the first import: a re-run after the
 -- dashboard has reordered the landing page must not copy sort_order over it.
 UPDATE partners SET home_sort_order = sort_order WHERE slug IS NULL;
+-- AFRICA-FIX 1.2g: no logo → off the landing page (D5), first import only.
+UPDATE partners SET show_on_home = 0 WHERE logo_asset_id IS NULL AND slug IS NULL;
 UPDATE partners SET slug = CONCAT('partner-', id) WHERE slug IS NULL;
 
 ALTER TABLE partners MODIFY COLUMN slug VARCHAR(191) NOT NULL;
