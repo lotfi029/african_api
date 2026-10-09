@@ -5168,6 +5168,63 @@
         ]
       }
     },
+    "/governance/bodies/{slug}": {
+      "get": {
+        "operationId": "GovernanceController_body",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicBodyHub"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or malformed slug, or the body is unpublished."
+          }
+        },
+        "tags": [
+          "Governance"
+        ]
+      }
+    },
+    "/governance/categories": {
+      "get": {
+        "operationId": "GovernanceController_categories",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicDocCategoryItem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Governance"
+        ]
+      }
+    },
     "/governance/bodies/{slug}/members": {
       "get": {
         "operationId": "GovernanceController_members",
@@ -7508,6 +7565,20 @@
             "type": "string",
             "nullable": true
           },
+          "introAr": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "introEn": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "coverAssetId": {
+            "type": "string",
+            "nullable": true
+          },
           "isPublished": {
             "type": "boolean"
           },
@@ -7568,6 +7639,20 @@
             "nullable": true
           },
           "descriptionEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "introAr": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "introEn": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "coverAssetId": {
             "type": "string",
             "nullable": true
           },
@@ -9035,6 +9120,311 @@
           }
         },
         "additionalProperties": false
+      },
+      "PublicGovernanceBodyDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string",
+            "description": "assembly | board"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "descriptionAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "descriptionEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "introAr": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sanitised HTML rendered from Markdown."
+          },
+          "introEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "coverAsset": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "nameAr",
+          "nameEn",
+          "descriptionAr",
+          "descriptionEn",
+          "introAr",
+          "introEn",
+          "coverAsset"
+        ]
+      },
+      "PublicBodyHubCounts": {
+        "type": "object",
+        "properties": {
+          "members": {
+            "type": "number",
+            "description": "Published members of this body."
+          },
+          "meetings": {
+            "type": "number",
+            "description": "Published meetings of this body."
+          }
+        },
+        "required": [
+          "members",
+          "meetings"
+        ]
+      },
+      "PublicBodyMember": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bodyId": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "roleAr": {
+            "type": "string",
+            "description": "Job title."
+          },
+          "roleEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "photoAsset": {
+            "nullable": true,
+            "description": "Null: the web shows an initial avatar.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          },
+          "termFromYear": {
+            "type": "string",
+            "nullable": true
+          },
+          "briefAr": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600
+          },
+          "briefEn": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasProfile": {
+            "type": "boolean",
+            "description": "True when a brief or a body exists in either language."
+          }
+        },
+        "required": [
+          "id",
+          "bodyId",
+          "nameAr",
+          "nameEn",
+          "roleAr",
+          "roleEn",
+          "photoAsset",
+          "termFromYear",
+          "briefAr",
+          "briefEn",
+          "phone",
+          "email",
+          "hasProfile"
+        ]
+      },
+      "PublicMeeting": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bodyId": {
+            "type": "string"
+          },
+          "meetingNo": {
+            "type": "number"
+          },
+          "titleAr": {
+            "type": "string"
+          },
+          "titleEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "heldOn": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "venueAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "venueEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "attendeesCount": {
+            "type": "number"
+          },
+          "totalMembers": {
+            "type": "number"
+          },
+          "summaryAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "summaryEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "resolutionsAr": {
+            "type": "string",
+            "nullable": true,
+            "description": "Markdown source on lists; rendered HTML on GET /governance/meetings/:id only."
+          },
+          "resolutionsEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "minutesAsset": {
+            "nullable": true,
+            "description": "Always null on lists; use hasMinutes.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          },
+          "hasMinutes": {
+            "type": "boolean"
+          },
+          "meetingYear": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "bodyId",
+          "meetingNo",
+          "titleAr",
+          "titleEn",
+          "heldOn",
+          "venueAr",
+          "venueEn",
+          "attendeesCount",
+          "totalMembers",
+          "summaryAr",
+          "summaryEn",
+          "resolutionsAr",
+          "resolutionsEn",
+          "minutesAsset",
+          "hasMinutes",
+          "meetingYear"
+        ]
+      },
+      "PublicBodyHub": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "$ref": "#/components/schemas/PublicGovernanceBodyDetail"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PublicBodyHubCounts"
+          },
+          "members": {
+            "description": "The first 8 published members by sortOrder.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicBodyMember"
+            }
+          },
+          "meetings": {
+            "description": "The latest 3 published meetings by heldOn.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicMeeting"
+            }
+          }
+        },
+        "required": [
+          "body",
+          "counts",
+          "members",
+          "meetings"
+        ]
+      },
+      "PublicDocCategoryItem": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "by_year",
+              "by_order"
+            ]
+          },
+          "count": {
+            "type": "number",
+            "description": "Published documents in this category."
+          }
+        },
+        "required": [
+          "slug",
+          "nameAr",
+          "nameEn",
+          "layout",
+          "count"
+        ]
       },
       "PublicMemberBodyRef": {
         "type": "object",

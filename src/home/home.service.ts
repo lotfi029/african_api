@@ -48,12 +48,13 @@ const BENEFICIARIES_LATEST = 3;
  * these are guaranteed present (at 0, if the body/category doesn't exist
  * or has no published rows) for that nav to always have something to read.
  * `getHome()` below still projects *every* slug the aggregate queries
- * return, not just these six — a new body or category is counted, not
+ * return, not just these — a new body or category is counted, not
  * silently dropped, it simply has no dedicated nav entry to show up
  * against yet.
  */
 const GOVERNANCE_BODY_SLUGS = ['assembly', 'board'] as const;
-const DOC_CATEGORY_SLUGS = ['plans', 'reports', 'policies', 'governance'] as const;
+// Doc 51 §1.4: the register's eight pages, in page order (migration 014).
+const DOC_CATEGORY_SLUGS = ['plans', 'strategic-plans', 'financial-reports', 'reports', 'policies', 'regulations', 'committees', 'governance'] as const;
 
 @Injectable()
 export class HomeService {

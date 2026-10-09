@@ -6,6 +6,10 @@ import { createGovernanceBodySchema, updateGovernanceBodySchema } from './dto/go
 /**
  * Only two rows in practice (assembly, board) with a fixed, hand-set `slug`
  * — unlike posts/products/library_items, nothing here auto-generates it.
+ *
+ * Doc 51 §1.2: `introAr/introEn` and `coverAssetId` feed the hub page
+ * (GET /governance/bodies/:slug). The cover's alt text is checked by the
+ * kernel's assertAltTextReady like every other `*AssetId` field.
  */
 @Controller('admin/bodies')
 export class GovernanceBodiesController extends CrudController<GovernanceBody>({

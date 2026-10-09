@@ -25,6 +25,8 @@ export interface PublicGovernanceBody {
   descriptionEn: string | null;
 }
 
+const hasText = (v: string | null | undefined): boolean => !!v && v.trim() !== '';
+
 export function toPublicGovernanceBody(body: GovernanceBody): PublicGovernanceBody {
   return {
     id: body.id,
@@ -34,6 +36,34 @@ export function toPublicGovernanceBody(body: GovernanceBody): PublicGovernanceBo
     descriptionAr: body.descriptionAr,
     descriptionEn: body.descriptionEn,
   };
+}
+
+/** Doc 51 §1.3: the hub page's body — the list shape plus the rendered intro and the cover. */
+export interface PublicGovernanceBodyDetail extends PublicGovernanceBody {
+  /** Sanitised HTML rendered from Markdown; null when empty. */
+  introAr: string | null;
+  introEn: string | null;
+  coverAsset: PublicMediaAsset | null;
+}
+
+/** `render` is MarkdownService.render; `body.coverAsset` must be joined. */
+export function toPublicGovernanceBodyDetail(body: GovernanceBody, render: (md: string | null) => string): PublicGovernanceBodyDetail {
+  return {
+    ...toPublicGovernanceBody(body),
+    introAr: hasText(body.introAr) ? render(body.introAr) : null,
+    introEn: hasText(body.introEn) ? render(body.introEn) : null,
+    coverAsset: toPublicAsset(body.coverAsset),
+  };
+}
+
+/** Doc 51 §1.3: GET /governance/bodies/:slug. */
+export interface PublicBodyHub {
+  body: PublicGovernanceBodyDetail;
+  counts: { members: number; meetings: number };
+  /** The first HUB_MEMBERS published members by sortOrder. */
+  members: PublicBodyMember[];
+  /** The latest HUB_MEETINGS published meetings by heldOn. */
+  meetings: PublicMeeting[];
 }
 
 /** Also closes KNOWN-ISSUES.md #3 — `termFromYear` exists on the entity but wasn't reaching the wire. */
@@ -63,8 +93,6 @@ export interface PublicBodyMemberDetail extends PublicBodyMember {
   bodyEn: string | null;
   governanceBody: { slug: string; nameAr: string; nameEn: string | null };
 }
-
-const hasText = (v: string | null | undefined): boolean => !!v && v.trim() !== '';
 
 /** The list stays light: `body` is never on it, only whether there is one. */
 export function toPublicBodyMember(member: BodyMember): PublicBodyMember {
@@ -244,6 +272,20 @@ export function toPublicDocCategory(category: DocCategory): PublicDocCategory {
   };
 }
 
+/** Doc 51 §1.3: GET /governance/categories — one entry per published docs page, for the web's side-nav. */
+export interface PublicDocCategoryItem {
+  slug: string;
+  nameAr: string;
+  nameEn: string | null;
+  layout: DocCategoryLayout;
+  /** Published documents in this category — the same count /home reports. */
+  count: number;
+}
+
+export function toPublicDocCategoryItem(category: DocCategory, count: number): PublicDocCategoryItem {
+  return { slug: category.slug, nameAr: category.nameAr, nameEn: category.nameEn, layout: category.layout, count };
+}
+
 export interface PublicDocument {
   id: string;
   categoryId: string;
@@ -270,4 +312,103 @@ export function toPublicDocument(document: Document): PublicDocument {
     downloadCount: document.downloadCount,
     sortOrder: document.sortOrder,
   };
+}
+
+/*
+ * Doc 51 §1.3: OpenAPI shapes for the hub and the categories list, listed
+ * as the API emits them before LocaleInterceptor collapses `xAr`/`xEn`.
+ */
+
+@ApiSchema({ name: 'PublicGovernanceBodyDetail' })
+export class PublicGovernanceBodyDetailSchema implements PublicGovernanceBodyDetail {
+  @ApiProperty()
+  id: string;
+  @ApiProperty({ description: 'assembly | board' })
+  slug: string;
+  @ApiProperty()
+  nameAr: string;
+  @ApiProperty({ type: String, nullable: true })
+  nameEn: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  descriptionAr: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  descriptionEn: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Sanitised HTML rendered from Markdown.' })
+  introAr: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  introEn: string | null;
+  @ApiProperty({ type: PublicMediaAssetSchema, nullable: true })
+  coverAsset: PublicMediaAsset | null;
+}
+
+@ApiSchema({ name: 'PublicBodyHubCounts' })
+export class PublicBodyHubCountsSchema {
+  @ApiProperty({ description: 'Published members of this body.' })
+  members: number;
+  @ApiProperty({ description: 'Published meetings of this body.' })
+  meetings: number;
+}
+
+@ApiSchema({ name: 'PublicMeeting' })
+export class PublicMeetingSchema implements PublicMeeting {
+  @ApiProperty()
+  id: string;
+  @ApiProperty()
+  bodyId: string;
+  @ApiProperty()
+  meetingNo: number;
+  @ApiProperty()
+  titleAr: string;
+  @ApiProperty({ type: String, nullable: true })
+  titleEn: string | null;
+  @ApiProperty({ description: 'YYYY-MM-DD' })
+  heldOn: string;
+  @ApiProperty({ type: String, nullable: true })
+  venueAr: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  venueEn: string | null;
+  @ApiProperty()
+  attendeesCount: number;
+  @ApiProperty()
+  totalMembers: number;
+  @ApiProperty({ type: String, nullable: true })
+  summaryAr: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  summaryEn: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Markdown source on lists; rendered HTML on GET /governance/meetings/:id only.' })
+  resolutionsAr: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  resolutionsEn: string | null;
+  @ApiProperty({ type: PublicMediaAssetSchema, nullable: true, description: 'Always null on lists; use hasMinutes.' })
+  minutesAsset: PublicMediaAsset | null;
+  @ApiProperty()
+  hasMinutes: boolean;
+  @ApiProperty()
+  meetingYear: string;
+}
+
+@ApiSchema({ name: 'PublicBodyHub' })
+export class PublicBodyHubSchema implements PublicBodyHub {
+  @ApiProperty({ type: PublicGovernanceBodyDetailSchema })
+  body: PublicGovernanceBodyDetail;
+  @ApiProperty({ type: PublicBodyHubCountsSchema })
+  counts: { members: number; meetings: number };
+  @ApiProperty({ type: [PublicBodyMemberSchema], description: 'The first 8 published members by sortOrder.' })
+  members: PublicBodyMember[];
+  @ApiProperty({ type: [PublicMeetingSchema], description: 'The latest 3 published meetings by heldOn.' })
+  meetings: PublicMeeting[];
+}
+
+@ApiSchema({ name: 'PublicDocCategoryItem' })
+export class PublicDocCategoryItemSchema implements PublicDocCategoryItem {
+  @ApiProperty()
+  slug: string;
+  @ApiProperty()
+  nameAr: string;
+  @ApiProperty({ type: String, nullable: true })
+  nameEn: string | null;
+  @ApiProperty({ enum: ['by_year', 'by_order'] })
+  layout: DocCategoryLayout;
+  @ApiProperty({ description: 'Published documents in this category.' })
+  count: number;
 }
