@@ -13,6 +13,7 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { requestIdMiddleware } from './common/request-id.middleware.js';
 import { ipHashMiddleware } from './common/ip-hash.middleware.js';
 import { RedactingJsonLogger } from './common/logging/redacting-json-logger.js';
+import { resolveStorageRoot, storageRootProblem } from './config/storage-root.js';
 
 async function bootstrap() {
   const env = loadEnv();
@@ -102,6 +103,12 @@ async function bootstrap() {
   } else {
     Logger.log('Swagger UI disabled (NODE_ENV=production)', 'Bootstrap');
   }
+
+  // AFRICA-FIX H2: say where files live, once, and shout if a deploy would orphan them.
+  const storage = resolveStorageRoot(env.STORAGE_ROOT);
+  Logger.log(`STORAGE_ROOT resolves to ${storage.absolutePath}`, 'Bootstrap');
+  const storageProblem = storageRootProblem(storage, env.NODE_ENV);
+  if (storageProblem) Logger.error(storageProblem, undefined, 'Bootstrap');
 
   await app.listen(env.PORT);
 }

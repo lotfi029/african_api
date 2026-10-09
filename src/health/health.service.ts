@@ -5,6 +5,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import type { DataSource } from 'typeorm';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
+import { resolveStorageRoot } from '../config/storage-root.js';
 
 @Injectable()
 export class HealthService {
@@ -20,6 +21,16 @@ export class HealthService {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * AFRICA-FIX H2: booleans only, never the path (readiness is public).
+   * `absolute`: STORAGE_ROOT was configured as an absolute path.
+   * `outsideBuilds`: it does not resolve into a Hostinger build folder.
+   */
+  storageLocation(): { absolute: boolean; outsideBuilds: boolean } {
+    const info = resolveStorageRoot(this.env.STORAGE_ROOT);
+    return { absolute: !info.configuredRelative, outsideBuilds: info.outsideBuilds };
   }
 
   /** Storage is "up" when STORAGE_ROOT exists (or can be created) and is writable. */

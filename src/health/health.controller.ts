@@ -33,6 +33,9 @@ export class HealthController {
         database: database ? 'up' : 'down',
         storage: storage ? 'up' : 'down',
       },
+      // AFRICA-FIX H2: where the storage root points, as booleans. Does not
+      // change the status: a relative root works until the next deploy.
+      storage: { writable: storage, ...this.health.storageLocation() },
     });
   }
 }
