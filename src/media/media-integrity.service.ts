@@ -33,9 +33,17 @@ export interface CoverageReport {
   channelsFailingUrlRules: string[];
 }
 
+/** AFRICA-FIX H3: the counts at a glance; a non-zero missing count is the 1 Oct storage loss. */
+export interface IntegritySummary {
+  assetsChecked: number;
+  missingOriginals: number;
+  missingVariants: number;
+}
+
 interface FileReport {
   missingOriginals: MissingOriginal[];
   missingVariants: MissingVariant[];
+  summary: IntegritySummary;
   checkedAt: string;
 }
 
@@ -125,6 +133,7 @@ export class MediaIntegrityService {
     const report: FileReport = {
       missingOriginals,
       missingVariants: deadVariants.map((v) => ({ assetId: String(v.assetId), label: v.label })),
+      summary: { assetsChecked: assets.length, missingOriginals: missingOriginals.length, missingVariants: deadVariants.length },
       checkedAt: new Date().toISOString(),
     };
     this.cache.set(CACHE_KEY, report, [MEDIA_INTEGRITY_TAG], CACHE_TTL_MS);

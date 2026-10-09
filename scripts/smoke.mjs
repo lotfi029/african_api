@@ -2247,6 +2247,11 @@ test('doc 45 §B1/§B3: the integrity report lists dead files, and re-uploading 
     assert(dead.includes(img.id) && dead.includes(pdf.id), `both dead originals must be listed: ${JSON.stringify(dead)}`);
     assert(report.body.missingVariants.filter((v) => v.assetId === img.id).length === 3, 'the dead image variants must be listed');
     assert(Array.isArray(report.body.missingOriginals[0].usedBy), 'each dead asset must carry usedBy');
+    // AFRICA-FIX H3: the summary counts what the lists hold.
+    const summary = report.body.summary;
+    assert(summary && Number.isInteger(summary.assetsChecked) && summary.assetsChecked >= 2, `summary.assetsChecked must count the assets: ${JSON.stringify(summary)}`);
+    assert(summary.missingOriginals === report.body.missingOriginals.length, 'summary.missingOriginals must match the list');
+    assert(summary.missingVariants === report.body.missingVariants.length, 'summary.missingVariants must match the list');
     const editor = await editorSession();
     assert((await api('GET', '/admin/media/integrity', { session: editor })).status === 403, 'the integrity report is admin-only');
 
