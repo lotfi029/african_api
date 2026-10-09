@@ -1,7 +1,7 @@
 // scripts/lib/api-client.mjs — the cookie + CSRF session handling every
 // script that talks to the admin API needs, extracted from scripts/smoke.mjs
-// (doc 43 T4) so the production write smoke (prod-smoke-041.mjs) signs in and
-// calls the API exactly the way the local suite does.
+// (doc 43 T4) so any script signs in and calls the API exactly the way the
+// local suite does.
 //
 // A session is `{ cookie, csrfToken }`: the session cookie from the login
 // response's Set-Cookie, and the csrfToken from its body, sent back as

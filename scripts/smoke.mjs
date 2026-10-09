@@ -62,9 +62,9 @@ function uniquePng() {
 // `session` parameter to it without every call site changing.
 let admin = { cookie: '', csrfToken: '' };
 
-// The session handling itself lives in scripts/lib/api-client.mjs, shared with
-// prod-smoke-041.mjs (doc 43 T4); these wrappers keep every call site here
-// unchanged, including `session` defaulting to `admin`.
+// The session handling itself lives in scripts/lib/api-client.mjs (doc 43 T4);
+// these wrappers keep every call site here unchanged, including `session`
+// defaulting to `admin`.
 const client = createApiClient({ origin: `http://localhost:${PORT}` });
 
 function api(method, path, { body, session = admin } = {}) {

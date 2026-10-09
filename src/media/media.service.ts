@@ -477,8 +477,8 @@ export class MediaService {
    * (trap 3) is the backstop this query exists to make unnecessary; the
    * global filter still maps it if some future write path bypasses this.
    *
-   * scripts/lib/orphan-assets.mjs (doc 43) counts unreferenced assets with
-   * the same twelve owners — add an owner here, add it there too.
+   * isPubliclyReadable() above lists the same twelve owners — add an owner
+   * here, add it there too.
    */
   async findUsages(assetId: string): Promise<AssetUsage[]> {
     const rows = await this.dataSource.query<AssetUsage[]>(
