@@ -1,0 +1,15 @@
+# Never bake secrets, local data or uploads into the image.
+.env
+.env.*
+!.env.example
+var/
+node_modules/
+dist/
+.git/
+.github/
+.claude/
+.vscode/
+docs/
+deploy/
+coverage/
+*.log

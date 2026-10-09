@@ -1,0 +1,76 @@
+name: VPS deploy
+
+# Builds africa-api's image, pushes it to GHCR (tags: <sha>, latest), then releases it on the
+# VPS over SSH: deploy/vps/deploy.sh api <sha> (pull, swap, wait healthy, else roll back).
+#
+# Runs on push only once the repository variable VPS_ENABLED is "true". Before that, run it by
+# hand (Actions -> VPS deploy -> Run workflow) to build and push without deploying.
+# Secrets: VPS_HOST, VPS_USER, VPS_SSH_KEY, VPS_KNOWN_HOSTS. GHCR auth uses GITHUB_TOKEN.
+# deploy/vps/README.md is the runbook.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: vps-deploy-api
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/lotfi029/africa-api
+
+jobs:
+  build:
+    if: vars.VPS_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        run: echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          build-args: |
+            COMMIT_SHA=${{ steps.tag.outputs.tag }}
+          # Only main moves :latest (compose's first-boot default). A manual run from a branch
+          # still builds and pushes its sha tag, for testing.
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+            ${{ github.ref == 'refs/heads/main' && format('{0}:latest', env.IMAGE) || '' }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+  deploy:
+    needs: build
+    # Only main ships to production, whatever triggered the run.
+    if: vars.VPS_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Release on the VPS
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -o BatchMode=yes "$VPS_USER@$VPS_HOST" "api $TAG"

@@ -1,0 +1,87 @@
+# africadawah.org — production stack on the Hostinger VPS (srv2027226), beside ta3lom.
+#
+# Images are built by GitHub Actions and pulled from GHCR. The VPS holds no source code:
+#   /srv/africa/africa-deploy   this folder + .env + api.env (both never committed)
+#
+# TLS and the public ports belong to the shared Caddy in /srv/edge. This project publishes
+# nothing. Only `web` joins the external `edge` network (alias africa-web, routed by
+# edge/conf/africa.caddy); the API and the database sit on the private `backend` network and
+# are reachable only from `web`, whose SSR server proxies /api, /files and /health to the API.
+#
+# API_TAG / WEB_TAG live in .env and are set by deploy.sh (empty = latest, first boot only).
+# Runbook: README.md in this folder.
+
+name: africa
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: mariadb:11.8
+    restart: unless-stopped
+    command:
+      # Production's collation (Hostinger's MariaDB 11.8); every table in the schema uses it.
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set in .env}
+      MARIADB_DATABASE: ${MARIADB_DATABASE:-africa_db}
+      MARIADB_USER: ${MARIADB_USER:-africa_api}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?set in .env}
+    volumes:
+      - db_data:/var/lib/mysql
+      # First boot of an EMPTY volume only: deploy.sh init copies the fresh-install SQL here.
+      - ./init:/docker-entrypoint-initdb.d:ro
+    # Not published. For a GUI client, uncomment and connect through an SSH tunnel:
+    # ports: ["127.0.0.1:3307:3306"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    mem_limit: 1g
+    networks: [backend]
+    logging: *logging
+
+  api:
+    image: ghcr.io/lotfi029/africa-api:${API_TAG:-latest}
+    restart: unless-stopped
+    env_file: api.env
+    volumes:
+      - assets:/data/assets
+    depends_on:
+      db: { condition: service_healthy }
+    mem_limit: 512m
+    networks:
+      backend: { aliases: [africa-api] }
+    logging: *logging
+    # NEVER scale this service: the cache and the throttler are in-process.
+
+  web:
+    image: ghcr.io/lotfi029/africa-web:${WEB_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      API_ORIGIN: http://africa-api:3000
+      PORT: "4000"
+      # Caddy is the one proxy hop in front of this server.
+      TRUST_PROXY_HOPS: "1"
+    depends_on: [api]
+    mem_limit: 384m
+    networks:
+      backend: {}
+      edge: { aliases: [africa-web] }
+    logging: *logging
+
+networks:
+  backend:
+  edge:
+    name: edge
+    external: true    # owned by /srv/edge
+
+volumes:
+  db_data:
+  assets:     # uploaded files. Back it up with the database (README.md).
