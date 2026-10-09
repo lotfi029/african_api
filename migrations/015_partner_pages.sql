@@ -18,11 +18,17 @@
 -- Runs on MySQL 8 and MariaDB 10.11+. Production gets it through
 -- scripts/darafrica-production-015.sql (phpMyAdmin), not migrate.mjs.
 UPDATE partners SET url = NULL WHERE url IS NOT NULL AND TRIM(url) = '';
-UPDATE partners SET url = TRIM(url) WHERE url IS NOT NULL AND url <> TRIM(url);
+-- CHAR_LENGTH, not `url <> TRIM(url)`: utf8mb4_unicode_ci is a PAD SPACE
+-- collation, so 'https://x.org ' = 'https://x.org' and a trailing space
+-- would never be trimmed, then the whitespace rule below would null the URL
+-- (AFRICA-FIX 1.3b).
+UPDATE partners SET url = TRIM(url) WHERE url IS NOT NULL AND CHAR_LENGTH(url) <> CHAR_LENGTH(TRIM(url));
 UPDATE partners SET url = CONCAT('https://', url)
  WHERE url IS NOT NULL
-   AND url NOT REGEXP '^[a-z][a-z0-9+.-]*:'
-   AND url REGEXP '^[a-z0-9-]+([.][a-z0-9-]+)*[.][a-z]{2,}([/?#].*)?$'
+   -- host:port (www.example.org:8080) is a bare host with a port, not a
+   -- scheme, so it gets https:// too (AFRICA-FIX 1.3b).
+   AND (url NOT REGEXP '^[a-z][a-z0-9+.-]*:' OR url REGEXP '^[^:/]+:[0-9]+([/?#].*)?$')
+   AND url REGEXP '^[a-z0-9-]+([.][a-z0-9-]+)*[.][a-z]{2,}(:[0-9]+)?([/?#].*)?$'
    AND CHAR_LENGTH(url) <= 247;
 UPDATE partners SET url = NULL
  WHERE url IS NOT NULL AND (url NOT REGEXP '^https?://[^/?#[:space:]]+' OR url REGEXP '[[:space:]]');

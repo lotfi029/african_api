@@ -31,8 +31,12 @@
 -- stored "www.example.org" would make that partner impossible to edit.
 -- Query (b) below lists every value the clean-up touches; note them first.
 --   blank                               → NULL
+--   leading/trailing spaces             → trimmed
 --   bare host, e.g. www.example.org     → https://www.example.org
---   anything else not http(s)           → NULL (re-enter it in the admin)
+--   host:port, e.g. www.example.org:8080 → https://www.example.org:8080
+--   anything else not http(s)           → NULL (re-enter it in the admin;
+--                                          localhost:3000 is not a bare
+--                                          host, it has no domain)
 --
 -- AFTER THE API IS DEPLOYED: run, once, from the API checkout with the
 -- production env (.env.production.local):
@@ -91,11 +95,17 @@ SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 -- the index moved to the guarded steps below)
 -- ---------------------------------------------------------------------
 UPDATE partners SET url = NULL WHERE url IS NOT NULL AND TRIM(url) = '';
-UPDATE partners SET url = TRIM(url) WHERE url IS NOT NULL AND url <> TRIM(url);
+-- CHAR_LENGTH, not `url <> TRIM(url)`: utf8mb4_unicode_ci is a PAD SPACE
+-- collation, so 'https://x.org ' = 'https://x.org' and a trailing space
+-- would never be trimmed, then the whitespace rule below would null the URL
+-- (AFRICA-FIX 1.3b).
+UPDATE partners SET url = TRIM(url) WHERE url IS NOT NULL AND CHAR_LENGTH(url) <> CHAR_LENGTH(TRIM(url));
 UPDATE partners SET url = CONCAT('https://', url)
  WHERE url IS NOT NULL
-   AND url NOT REGEXP '^[a-z][a-z0-9+.-]*:'
-   AND url REGEXP '^[a-z0-9-]+([.][a-z0-9-]+)*[.][a-z]{2,}([/?#].*)?$'
+   -- host:port (www.example.org:8080) is a bare host with a port, not a
+   -- scheme, so it gets https:// too (AFRICA-FIX 1.3b).
+   AND (url NOT REGEXP '^[a-z][a-z0-9+.-]*:' OR url REGEXP '^[^:/]+:[0-9]+([/?#].*)?$')
+   AND url REGEXP '^[a-z0-9-]+([.][a-z0-9-]+)*[.][a-z]{2,}(:[0-9]+)?([/?#].*)?$'
    AND CHAR_LENGTH(url) <= 247;
 UPDATE partners SET url = NULL
  WHERE url IS NOT NULL AND (url NOT REGEXP '^https?://[^/?#[:space:]]+' OR url REGEXP '[[:space:]]');
