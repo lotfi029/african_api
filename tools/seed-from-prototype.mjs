@@ -126,13 +126,23 @@ function librarySearchText(row) {
 const DOC_CATEGORY_SLUG_BY_PROTO_ID = { gc1: 'policies', gc2: 'governance', plans: 'plans', reports: 'reports' };
 
 function buildDocCategories(seed) {
+  // Doc 51 §1.1 (migration 014): the register's page order, and the prototype's
+  // "اللوائح والسياسات" split into السياسات (slug `policies` kept) and اللوائح.
+  const OVERRIDES = {
+    policies: { name_ar: 'السياسات', name_en: 'Policies', sort_order: 5 },
+    governance: { sort_order: 8 },
+  };
   const rows = [];
   for (const gc of seed.govCats) {
-    const sortOrder = gc.slug === 'policies' ? 3 : 4; // plans, reports lead the register (02-page-map.md order)
-    rows.push({ slug: gc.slug, name_ar: gc.nameAr, name_en: orNull(gc.nameEn), layout: 'by_order', is_published: gc.pub, sort_order: sortOrder });
+    const o = OVERRIDES[gc.slug] ?? {};
+    rows.push({ slug: gc.slug, name_ar: o.name_ar ?? gc.nameAr, name_en: o.name_en ?? orNull(gc.nameEn), layout: 'by_order', is_published: gc.pub, sort_order: o.sort_order ?? 8 });
   }
-  rows.push({ slug: 'plans', name_ar: 'الخطط التشغيلية', name_en: 'Operating plans', layout: 'by_year', is_published: 1, sort_order: 1 });
-  rows.push({ slug: 'reports', name_ar: 'التقارير السنوية', name_en: 'Annual reports', layout: 'by_year', is_published: 1, sort_order: 2 });
+  rows.push({ slug: 'plans', name_ar: 'الخطة التشغيلية', name_en: 'Operating plan', layout: 'by_year', is_published: 1, sort_order: 1 });
+  rows.push({ slug: 'reports', name_ar: 'التقارير السنوية', name_en: 'Annual reports', layout: 'by_year', is_published: 1, sort_order: 4 });
+  rows.push({ slug: 'financial-reports', name_ar: 'التقارير المالية', name_en: 'Financial reports', layout: 'by_year', is_published: 1, sort_order: 3 });
+  rows.push({ slug: 'strategic-plans', name_ar: 'الخطة الاستراتيجية', name_en: 'Strategic plan', layout: 'by_year', is_published: 1, sort_order: 2 });
+  rows.push({ slug: 'regulations', name_ar: 'اللوائح', name_en: 'Regulations', layout: 'by_order', is_published: 1, sort_order: 6 });
+  rows.push({ slug: 'committees', name_ar: 'اللجان', name_en: 'Committees', layout: 'by_order', is_published: 1, sort_order: 7 });
   return rows;
 }
 

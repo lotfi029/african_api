@@ -1626,6 +1626,33 @@
       }
     },
     "/admin/partners": {
+      "post": {
+        "operationId": "PartnersController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePartnerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Partners"
+        ]
+      },
       "get": {
         "operationId": "PartnersController_list",
         "parameters": [
@@ -1675,22 +1702,33 @@
         "tags": [
           "Partners"
         ]
-      },
-      "post": {
-        "operationId": "PartnersController_create",
-        "parameters": [],
+      }
+    },
+    "/admin/partners/{id}": {
+      "patch": {
+        "operationId": "PartnersController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/admin_partnersCreateDto"
+                "$ref": "#/components/schemas/UpdatePartnerDto"
               }
             }
           }
         },
         "responses": {
-          "201": {
+          "200": {
             "description": ""
           }
         },
@@ -1702,9 +1740,7 @@
         "tags": [
           "Partners"
         ]
-      }
-    },
-    "/admin/partners/{id}": {
+      },
       "get": {
         "operationId": "PartnersController_get",
         "parameters": [
@@ -1731,8 +1767,8 @@
           "Partners"
         ]
       },
-      "patch": {
-        "operationId": "PartnersController_update",
+      "delete": {
+        "operationId": "PartnersController_remove",
         "parameters": [
           {
             "name": "id",
@@ -1743,16 +1779,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/admin_partnersUpdateDto"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": ""
@@ -1766,19 +1792,22 @@
         "tags": [
           "Partners"
         ]
-      },
-      "delete": {
-        "operationId": "PartnersController_remove",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
+      }
+    },
+    "/admin/partners/home-order": {
+      "post": {
+        "operationId": "PartnersController_homeOrder",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerHomeOrderDto"
+              }
             }
           }
-        ],
+        },
         "responses": {
           "200": {
             "description": ""
@@ -1858,6 +1887,111 @@
         ],
         "tags": [
           "Partners"
+        ]
+      }
+    },
+    "/partners": {
+      "get": {
+        "operationId": "PartnersPublicController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Default 24, at most 48.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPartnersPage"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "PartnersPublic"
+        ]
+      }
+    },
+    "/partners/slugs": {
+      "get": {
+        "operationId": "PartnersPublicController_slugs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicPartnerSlug"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "PartnersPublic"
+        ]
+      }
+    },
+    "/partners/{slug}": {
+      "get": {
+        "operationId": "PartnersPublicController_bySlug",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "preview",
+            "required": false,
+            "in": "query",
+            "description": "FR-G-05: a token from GET /admin/preview-token?collection=partners, lets this show an unpublished partner.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPartnerDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or malformed slug, or the partner is unpublished."
+          }
+        },
+        "tags": [
+          "PartnersPublic"
         ]
       }
     },
@@ -5168,6 +5302,63 @@
         ]
       }
     },
+    "/governance/bodies/{slug}": {
+      "get": {
+        "operationId": "GovernanceController_body",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicBodyHub"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or malformed slug, or the body is unpublished."
+          }
+        },
+        "tags": [
+          "Governance"
+        ]
+      }
+    },
+    "/governance/categories": {
+      "get": {
+        "operationId": "GovernanceController_categories",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicDocCategoryItem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Governance"
+        ]
+      }
+    },
     "/governance/bodies/{slug}/members": {
       "get": {
         "operationId": "GovernanceController_members",
@@ -5200,6 +5391,30 @@
         "responses": {
           "200": {
             "description": ""
+          }
+        },
+        "tags": [
+          "Governance"
+        ]
+      }
+    },
+    "/governance/member-ids": {
+      "get": {
+        "operationId": "GovernanceController_memberIds",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicMemberSitemapEntry"
+                  }
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -5988,7 +6203,8 @@
                 "library_items",
                 "meetings",
                 "beneficiary_posts",
-                "body_members"
+                "body_members",
+                "partners"
               ],
               "type": "string"
             }
@@ -6782,7 +6998,7 @@
         },
         "additionalProperties": false
       },
-      "admin_partnersCreateDto": {
+      "CreatePartnerDto": {
         "type": "object",
         "properties": {
           "nameAr": {
@@ -6797,12 +7013,22 @@
           },
           "briefAr": {
             "type": "string",
-            "maxLength": 255,
+            "maxLength": 600,
             "nullable": true
           },
           "briefEn": {
             "type": "string",
-            "maxLength": 255,
+            "maxLength": 600,
+            "nullable": true
+          },
+          "bodyAr": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "bodyEn": {
+            "type": "string",
+            "maxLength": 20000,
             "nullable": true
           },
           "logoAssetId": {
@@ -6811,7 +7037,6 @@
           },
           "url": {
             "type": "string",
-            "maxLength": 255,
             "nullable": true
           },
           "isPublished": {
@@ -6821,10 +7046,107 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "showOnHome": {
+            "type": "boolean"
+          },
+          "showOnPage": {
+            "type": "boolean"
+          },
+          "homeSortOrder": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
           "nameAr"
+        ],
+        "additionalProperties": false
+      },
+      "UpdatePartnerDto": {
+        "type": "object",
+        "properties": {
+          "nameAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191
+          },
+          "nameEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "briefAr": {
+            "type": "string",
+            "maxLength": 600,
+            "nullable": true
+          },
+          "briefEn": {
+            "type": "string",
+            "maxLength": 600,
+            "nullable": true
+          },
+          "bodyAr": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "bodyEn": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "logoAssetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true
+          },
+          "isPublished": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "showOnHome": {
+            "type": "boolean"
+          },
+          "showOnPage": {
+            "type": "boolean"
+          },
+          "homeSortOrder": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "slug": {
+            "type": "string",
+            "maxLength": 191,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PartnerHomeOrderDto": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "minItems": 1,
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,19}$"
+            }
+          }
+        },
+        "required": [
+          "ids"
         ],
         "additionalProperties": false
       },
@@ -6850,49 +7172,6 @@
           ]
         }
       },
-      "admin_partnersUpdateDto": {
-        "type": "object",
-        "properties": {
-          "nameAr": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 191
-          },
-          "nameEn": {
-            "type": "string",
-            "maxLength": 191,
-            "nullable": true
-          },
-          "briefAr": {
-            "type": "string",
-            "maxLength": 255,
-            "nullable": true
-          },
-          "briefEn": {
-            "type": "string",
-            "maxLength": 255,
-            "nullable": true
-          },
-          "logoAssetId": {
-            "type": "string",
-            "nullable": true
-          },
-          "url": {
-            "type": "string",
-            "maxLength": 255,
-            "nullable": true
-          },
-          "isPublished": {
-            "type": "boolean"
-          },
-          "sortOrder": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          }
-        },
-        "additionalProperties": false
-      },
       "admin_partnersPublishDto": {
         "type": "object",
         "properties": {
@@ -6901,6 +7180,239 @@
           }
         },
         "additionalProperties": false
+      },
+      "PublicPartner": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string",
+            "description": "The detail page: /partners/:slug."
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "briefAr": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600
+          },
+          "briefEn": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600
+          },
+          "logoAsset": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "An http(s) URL."
+          },
+          "hasBody": {
+            "type": "boolean",
+            "description": "Whether GET /partners/:slug has a body to show."
+          },
+          "sortOrder": {
+            "type": "number",
+            "deprecated": true,
+            "description": "Doc 51 §3.4: kept for one release; lists are already ordered."
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "nameAr",
+          "nameEn",
+          "briefAr",
+          "briefEn",
+          "logoAsset",
+          "url",
+          "hasBody",
+          "sortOrder"
+        ]
+      },
+      "PublicPartnersPage": {
+        "type": "object",
+        "properties": {
+          "introAr": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sanitised HTML rendered from Markdown (site settings)."
+          },
+          "introEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicPartner"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "introAr",
+          "introEn",
+          "data",
+          "total",
+          "page",
+          "limit"
+        ]
+      },
+      "PublicPartnerSlug": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "slug",
+          "updatedAt"
+        ]
+      },
+      "PublicPartnerRef": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "slug",
+          "nameAr",
+          "nameEn"
+        ]
+      },
+      "PublicPartnerDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string",
+            "description": "The detail page: /partners/:slug."
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "briefAr": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600
+          },
+          "briefEn": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600
+          },
+          "logoAsset": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "An http(s) URL."
+          },
+          "hasBody": {
+            "type": "boolean",
+            "description": "Whether GET /partners/:slug has a body to show."
+          },
+          "sortOrder": {
+            "type": "number",
+            "deprecated": true,
+            "description": "Doc 51 §3.4: kept for one release; lists are already ordered."
+          },
+          "bodyAr": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sanitised HTML rendered from Markdown."
+          },
+          "bodyEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "prev": {
+            "nullable": true,
+            "description": "The previous partner on the partners page.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicPartnerRef"
+              }
+            ]
+          },
+          "next": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicPartnerRef"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "nameAr",
+          "nameEn",
+          "briefAr",
+          "briefEn",
+          "logoAsset",
+          "url",
+          "hasBody",
+          "sortOrder",
+          "bodyAr",
+          "bodyEn",
+          "prev",
+          "next"
+        ]
       },
       "PublishChannelDto": {
         "type": "object",
@@ -7508,6 +8020,20 @@
             "type": "string",
             "nullable": true
           },
+          "introAr": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "introEn": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "coverAssetId": {
+            "type": "string",
+            "nullable": true
+          },
           "isPublished": {
             "type": "boolean"
           },
@@ -7568,6 +8094,20 @@
             "nullable": true
           },
           "descriptionEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "introAr": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "introEn": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "coverAssetId": {
             "type": "string",
             "nullable": true
           },
@@ -8727,6 +9267,28 @@
             "type": "string",
             "maxLength": 20000,
             "nullable": true
+          },
+          "partnersHomeLimit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "partnersHomeStyle": {
+            "type": "string",
+            "enum": [
+              "logos",
+              "cards"
+            ]
+          },
+          "partnersPageIntroAr": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
+          },
+          "partnersPageIntroEn": {
+            "type": "string",
+            "maxLength": 20000,
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -9036,6 +9598,333 @@
         },
         "additionalProperties": false
       },
+      "PublicGovernanceBodyDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string",
+            "description": "assembly | board"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "descriptionAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "descriptionEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "introAr": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sanitised HTML rendered from Markdown."
+          },
+          "introEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "coverAsset": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "nameAr",
+          "nameEn",
+          "descriptionAr",
+          "descriptionEn",
+          "introAr",
+          "introEn",
+          "coverAsset"
+        ]
+      },
+      "PublicBodyHubCounts": {
+        "type": "object",
+        "properties": {
+          "members": {
+            "type": "number",
+            "description": "Published members of this body."
+          },
+          "meetings": {
+            "type": "number",
+            "description": "Published meetings of this body."
+          }
+        },
+        "required": [
+          "members",
+          "meetings"
+        ]
+      },
+      "PublicBodyMember": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bodyId": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "roleAr": {
+            "type": "string",
+            "description": "Job title."
+          },
+          "roleEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "photoAsset": {
+            "nullable": true,
+            "description": "Null: the web shows an initial avatar.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          },
+          "termFromYear": {
+            "type": "string",
+            "nullable": true
+          },
+          "briefAr": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600
+          },
+          "briefEn": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasProfile": {
+            "type": "boolean",
+            "deprecated": true,
+            "description": "Doc 51 §2: always true — every member has a profile page. Dropped in a later release."
+          }
+        },
+        "required": [
+          "id",
+          "bodyId",
+          "nameAr",
+          "nameEn",
+          "roleAr",
+          "roleEn",
+          "photoAsset",
+          "termFromYear",
+          "briefAr",
+          "briefEn",
+          "phone",
+          "email",
+          "hasProfile"
+        ]
+      },
+      "PublicMeeting": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bodyId": {
+            "type": "string"
+          },
+          "meetingNo": {
+            "type": "number"
+          },
+          "titleAr": {
+            "type": "string"
+          },
+          "titleEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "heldOn": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "venueAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "venueEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "attendeesCount": {
+            "type": "number"
+          },
+          "totalMembers": {
+            "type": "number"
+          },
+          "summaryAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "summaryEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "resolutionsAr": {
+            "type": "string",
+            "nullable": true,
+            "description": "Markdown source on lists; rendered HTML on GET /governance/meetings/:id only."
+          },
+          "resolutionsEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "minutesAsset": {
+            "nullable": true,
+            "description": "Always null on lists; use hasMinutes.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          },
+          "hasMinutes": {
+            "type": "boolean"
+          },
+          "meetingYear": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "bodyId",
+          "meetingNo",
+          "titleAr",
+          "titleEn",
+          "heldOn",
+          "venueAr",
+          "venueEn",
+          "attendeesCount",
+          "totalMembers",
+          "summaryAr",
+          "summaryEn",
+          "resolutionsAr",
+          "resolutionsEn",
+          "minutesAsset",
+          "hasMinutes",
+          "meetingYear"
+        ]
+      },
+      "PublicBodyHub": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "$ref": "#/components/schemas/PublicGovernanceBodyDetail"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PublicBodyHubCounts"
+          },
+          "members": {
+            "description": "The first 8 published members by sortOrder.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicBodyMember"
+            }
+          },
+          "meetings": {
+            "description": "The latest 3 published meetings by heldOn.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicMeeting"
+            }
+          }
+        },
+        "required": [
+          "body",
+          "counts",
+          "members",
+          "meetings"
+        ]
+      },
+      "PublicDocCategoryItem": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "by_year",
+              "by_order"
+            ]
+          },
+          "count": {
+            "type": "number",
+            "description": "Published documents in this category."
+          }
+        },
+        "required": [
+          "slug",
+          "nameAr",
+          "nameEn",
+          "layout",
+          "count"
+        ]
+      },
+      "PublicMemberSitemapEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bodySlug": {
+            "type": "string",
+            "description": "The governance body the member belongs to (assembly | board)."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "bodySlug",
+          "updatedAt"
+        ]
+      },
       "PublicMemberBodyRef": {
         "type": "object",
         "properties": {
@@ -9114,7 +10003,8 @@
           },
           "hasProfile": {
             "type": "boolean",
-            "description": "True when a brief or a body exists in either language."
+            "deprecated": true,
+            "description": "Doc 51 §2: always true — every member has a profile page. Dropped in a later release."
           },
           "bodyAr": {
             "type": "string",

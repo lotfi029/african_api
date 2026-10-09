@@ -2804,7 +2804,8 @@ test('doc 49 §3: a member profile — brief/body/phone/email on create, the lis
     assert(card && card.brief === 'نبذة قصيرة' && card.hasProfile === true && card.phone === '+966 (11) 555-0100' && card.email === 'chair@example.org', `the card must carry brief (en falls back to ar), contacts and hasProfile, got ${JSON.stringify(card)}`);
     assert(card.role === 'Chair', `role is the job title, collapsed, got ${card.role}`);
     assert(!('body' in card) && !('bodyAr' in card), 'the list must not carry the body');
-    assert(list.members.find((x) => x.id === bare.body.id)?.hasProfile === false, 'a member with no brief or body has no profile');
+    // Doc 51 §2: every member has a profile page now — hasProfile is always true (deprecated).
+    assert(list.members.find((x) => x.id === bare.body.id)?.hasProfile === true, 'a member with no brief or body still has a profile (doc 51 §2)');
 
     const res = await fetch(`${BASE}/governance/members/${m.id}?lang=ar`);
     assert(res.status === 200, `detail failed: ${res.status}`);
@@ -3278,6 +3279,428 @@ test('doc 49 §5.3: no password, hash or token reaches audit_log from the accoun
     }
   };
   for (const r of rows) walk(typeof r.diff === 'string' ? JSON.parse(r.diff) : r.diff, `row ${r.id}`);
+});
+
+// ---------------------------------------------------------------------------
+// Doc 51 — General Assembly hub + document pages (PR E, migration 014)
+
+const DOC51_PAGE_ORDER = ['plans', 'strategic-plans', 'financial-reports', 'reports', 'policies', 'regulations', 'committees', 'governance'];
+
+test('doc 51 §1.3: GET /governance/bodies/:slug — intro rendered and sanitised, cover, counts, first 8 members, latest 3 meetings', async () => {
+  await withGovernanceBody(async (gb) => {
+    const bare = await uploadTinyPng();
+    const noAlt = await api('PATCH', `/admin/bodies/${gb.id}`, { body: { coverAssetId: bare.id } });
+    assert(noAlt.status === 409 && noAlt.body.code === 'ALT_TEXT_REQUIRED', `a cover without alt text must be refused, got ${noAlt.status} ${JSON.stringify(noAlt.body)}`);
+
+    const cover = await uploadAltImage();
+    const patched = await api('PATCH', `/admin/bodies/${gb.id}`, {
+      body: { coverAssetId: cover.id, introAr: '## عن الجمعية\n\nنص **مهم** <script>alert(1)</script>', introEn: '   ' },
+    });
+    assert(patched.status === 200 && patched.body.introEn === null, `intro save failed, or a blank intro was not stored as null: ${patched.status} ${JSON.stringify(patched.body)}`);
+
+    for (let i = 1; i <= 9; i++) {
+      const m = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: `عضو ${i}`, roleAr: 'عضو', sortOrder: i, isPublished: true } });
+      assert(m.status === 201, `member ${i} create failed: ${m.status}`);
+    }
+    const hidden = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'مسودة', roleAr: 'عضو', sortOrder: 0, isPublished: false } });
+    assert(hidden.status === 201, `draft member create failed: ${hidden.status}`);
+    // Meetings RESTRICT their body's delete (fk_meetings_body), so they are
+    // removed here, before withGovernanceBody deletes the body.
+    const meetingIds = [];
+    try {
+      for (const [no, heldOn, isPublished] of [[1, '2021-01-10', true], [2, '2022-01-10', true], [3, '2023-01-10', true], [4, '2024-01-10', true], [5, '2025-01-10', false]]) {
+        const mt = await api('POST', '/admin/meetings', { body: { bodyId: gb.id, meetingNo: no, titleAr: `اجتماع ${no}`, heldOn, isPublished } });
+        assert(mt.status === 201, `meeting ${no} create failed: ${mt.status} ${JSON.stringify(mt.body)}`);
+        meetingIds.push(mt.body.id);
+      }
+      await checkHub(gb, cover);
+    } finally {
+      for (const id of meetingIds) await api('DELETE', `/admin/meetings/${id}`);
+    }
+  });
+});
+
+/** The hub assertions for the case above, run while its meetings exist. */
+async function checkHub(gb, cover) {
+  const res = await fetch(`${BASE}/governance/bodies/${gb.slug}?lang=ar`);
+  assert(res.status === 200, `hub failed: ${res.status}`);
+  assert(res.headers.get('cache-control')?.includes('public'), `the hub is a cached public route, got ${res.headers.get('cache-control')}`);
+  const hub = await res.json();
+  assert(hub.body.slug === gb.slug && hub.body.name === 'هيئة اختبار', `the hub names its body, got ${JSON.stringify(hub.body)}`);
+  assert(hub.body.intro.includes('<strong>مهم</strong>') && !hub.body.intro.includes('<script'), `the intro must be rendered and sanitised, got ${hub.body.intro}`);
+  assert(hub.body.coverAsset?.publicId === cover.publicId && !('storageKey' in hub.body.coverAsset), `the cover goes through toPublicAsset, got ${JSON.stringify(hub.body.coverAsset)}`);
+  assert(hub.counts.members === 9 && hub.counts.meetings === 4, `counts are published rows only, got ${JSON.stringify(hub.counts)}`);
+  assert(hub.members.length === 8 && hub.members.map((m) => m.name).join() === [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `عضو ${i}`).join(), `the first 8 published members by sortOrder, got ${hub.members.map((m) => m.name)}`);
+  assert(hub.meetings.map((m) => m.heldOn).join() === '2024-01-10,2023-01-10,2022-01-10', `the latest 3 published meetings, got ${hub.meetings.map((m) => m.heldOn)}`);
+
+  const en = await fetch(`${BASE}/governance/bodies/${gb.slug}?lang=en`).then((r) => r.json());
+  assert(en.body.intro === hub.body.intro, 'an empty English intro falls back to the Arabic one');
+
+  // An edit purges the cached hub.
+  await api('PATCH', `/admin/bodies/${gb.id}`, { body: { introAr: 'نص جديد' } });
+  const edited = await fetch(`${BASE}/governance/bodies/${gb.slug}?lang=ar`).then((r) => r.json());
+  assert(edited.body.intro.includes('نص جديد'), `an edit must purge the cached hub, got ${edited.body.intro}`);
+}
+
+test('doc 51 §1.3: GET /governance/bodies/:slug 404s for an unpublished body, an unknown slug and a malformed slug', async () => {
+  await withGovernanceBody(
+    async (gb) => {
+      const res = await fetch(`${BASE}/governance/bodies/${gb.slug}`);
+      assert(res.status === 404, `an unpublished body must 404, got ${res.status}`);
+    },
+    { isPublished: false },
+  );
+  assert((await fetch(`${BASE}/governance/bodies/no-such-body-${Date.now()}`)).status === 404, 'an unknown slug must 404');
+  for (const bad of ['BAD_slug!', 'a--b', '-a', 'a'.repeat(192), "x'or'1"]) {
+    const res = await fetch(`${BASE}/governance/bodies/${encodeURIComponent(bad)}`);
+    assert(res.status === 404, `a malformed slug (${bad.slice(0, 20)}) must 404, got ${res.status}`);
+    assert((await res.json()).code === 'NOT_FOUND', 'a malformed slug is a problem-details 404');
+  }
+  const assembly = await fetch(`${BASE}/governance/bodies/assembly`);
+  assert(assembly.status === 200, `the seeded assembly hub must be served, got ${assembly.status}`);
+});
+
+test('doc 51 §1.1/§1.3: the eight docs pages — /governance/categories in page order with published counts matching /home; each new page is served; policies renamed', async () => {
+  const cats = await fetch(`${BASE}/governance/categories?lang=ar`).then((r) => r.json());
+  assert(Array.isArray(cats), `categories must be an array, got ${JSON.stringify(cats)}`);
+  const ours = cats.filter((c) => DOC51_PAGE_ORDER.includes(c.slug));
+  assert(ours.map((c) => c.slug).join() === DOC51_PAGE_ORDER.join(), `page order, got ${ours.map((c) => c.slug)}`);
+  assert(ours.every((c) => Object.keys(c).sort().join() === 'count,layout,name,slug'), `each entry is {slug,name,layout,count}, got ${JSON.stringify(ours[0])}`);
+  const layout = Object.fromEntries(ours.map((c) => [c.slug, c.layout]));
+  assert(layout['strategic-plans'] === 'by_year' && layout['financial-reports'] === 'by_year' && layout.regulations === 'by_order' && layout.committees === 'by_order', `new layouts (D3: strategic plan by year), got ${JSON.stringify(layout)}`);
+  assert(ours.find((c) => c.slug === 'policies').name === 'السياسات' && ours.find((c) => c.slug === 'plans').name === 'الخطة التشغيلية', 'policies and plans are renamed');
+  const policiesEn = (await fetch(`${BASE}/governance/categories?lang=en`).then((r) => r.json())).find((c) => c.slug === 'policies');
+  assert(policiesEn.name === 'Policies', `policies in English, got ${policiesEn.name}`);
+
+  const home = await fetch(`${BASE}/home`).then((r) => r.json());
+  for (const c of ours) {
+    assert(home.governance.documents.byCategory[c.slug] === c.count, `${c.slug}: /governance/categories says ${c.count}, /home says ${home.governance.documents.byCategory[c.slug]}`);
+  }
+
+  for (const slug of ['financial-reports', 'strategic-plans', 'regulations', 'committees']) {
+    const res = await fetch(`${BASE}/governance/documents/${slug}`);
+    assert(res.status === 200, `GET /governance/documents/${slug} failed: ${res.status}`);
+    const page = await res.json();
+    assert(page.category.slug === slug && page.category.layout === layout[slug], `${slug} is served with its layout, got ${JSON.stringify(page.category)}`);
+  }
+
+  // A published document counts at once (purged); a draft never does.
+  const committeesId = (await api('GET', '/admin/doc-categories?limit=100')).body.data.find((c) => c.slug === 'committees').id;
+  const before = ours.find((c) => c.slug === 'committees').count;
+  const live = await api('POST', '/admin/documents', { body: { categoryId: committeesId, titleAr: uniqueTitle('لجنة'), isPublished: true } });
+  const draft = await api('POST', '/admin/documents', { body: { categoryId: committeesId, titleAr: uniqueTitle('مسودة'), isPublished: false } });
+  try {
+    assert(live.status === 201 && draft.status === 201, `document create failed: ${live.status} ${draft.status}`);
+    const after = (await fetch(`${BASE}/governance/categories`).then((r) => r.json())).find((c) => c.slug === 'committees').count;
+    assert(after === before + 1, `a new published document must count (and the draft must not), ${before} → ${after}`);
+  } finally {
+    await api('DELETE', `/admin/documents/${live.body.id}`);
+    await api('DELETE', `/admin/documents/${draft.body.id}`);
+  }
+});
+
+test('doc 51 §1.4: GET /admin/overview lists documentsByCategory for every category, drafts included', async () => {
+  const cats = (await api('GET', '/admin/doc-categories?limit=100')).body.data;
+  const regulations = cats.find((c) => c.slug === 'regulations');
+  const before = (await api('GET', '/admin/overview')).body.documentsByCategory;
+  for (const slug of DOC51_PAGE_ORDER) assert(typeof before[slug] === 'number', `documentsByCategory must list ${slug}, got ${JSON.stringify(before)}`);
+  const draft = await api('POST', '/admin/documents', { body: { categoryId: regulations.id, titleAr: uniqueTitle('لائحة'), isPublished: false } });
+  try {
+    assert(draft.status === 201, `document create failed: ${draft.status}`);
+    const after = (await api('GET', '/admin/overview')).body.documentsByCategory;
+    assert(after.regulations === before.regulations + 1, `a draft counts on the admin screen, ${before.regulations} → ${after.regulations}`);
+  } finally {
+    await api('DELETE', `/admin/documents/${draft.body.id}`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Doc 51 — a profile for every member (PR F)
+
+test('doc 51 §2: a member with no brief or body still has a profile page — 200 and hasProfile: true on the card and the detail', async () => {
+  await withGovernanceBody(async (gb) => {
+    const bare = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'عضو بلا نبذة', roleAr: 'عضو', isPublished: true } });
+    assert(bare.status === 201, `create failed: ${bare.status} ${JSON.stringify(bare.body)}`);
+    const card = (await fetch(`${BASE}/governance/bodies/${gb.slug}/members`).then((r) => r.json())).members.find((m) => m.id === bare.body.id);
+    assert(card?.hasProfile === true, `the card says hasProfile: true, got ${JSON.stringify(card)}`);
+    const res = await fetch(`${BASE}/governance/members/${bare.body.id}?lang=ar`);
+    assert(res.status === 200, `a member with no brief or body must still get a profile page, got ${res.status}`);
+    const detail = await res.json();
+    assert(detail.hasProfile === true && detail.body === null && detail.brief === null && detail.name === 'عضو بلا نبذة', `the detail serves the card fields with an empty body, got ${JSON.stringify(detail)}`);
+  });
+});
+
+test('doc 51 §2: GET /governance/member-ids lists published members of published bodies only, as {id, bodySlug, updatedAt}', async () => {
+  await withGovernanceBody(async (gb) => {
+    const live = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'منشور', roleAr: 'عضو', isPublished: true } });
+    const draft = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'مسودة', roleAr: 'عضو', isPublished: false } });
+    assert(live.status === 201 && draft.status === 201, `create failed: ${live.status} ${draft.status}`);
+    const res = await fetch(`${BASE}/governance/member-ids`);
+    assert(res.status === 200 && res.headers.get('cache-control')?.includes('public'), `member-ids failed or is not a cached public route: ${res.status} ${res.headers.get('cache-control')}`);
+    const ids = await res.json();
+    assert(Array.isArray(ids), 'member-ids must be an array');
+    const entry = ids.find((e) => e.id === live.body.id);
+    assert(entry && entry.bodySlug === gb.slug && !Number.isNaN(Date.parse(entry.updatedAt)) && Object.keys(entry).sort().join() === 'bodySlug,id,updatedAt', `a published member is listed as {id, bodySlug, updatedAt}, got ${JSON.stringify(entry)}`);
+    assert(!ids.some((e) => e.id === draft.body.id), 'an unpublished member must not be listed');
+  });
+  await withGovernanceBody(
+    async (gb) => {
+      const member = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'عضو', roleAr: 'عضو', isPublished: true } });
+      assert(member.status === 201, `create failed: ${member.status}`);
+      const ids = await fetch(`${BASE}/governance/member-ids`).then((r) => r.json());
+      assert(!ids.some((e) => e.id === member.body.id), 'a published member of an unpublished body must not be listed');
+    },
+    { isPublished: false },
+  );
+});
+
+test('doc 51 §2: the integrity report lists published members with no brief in either language', async () => {
+  await withGovernanceBody(async (gb) => {
+    const bare = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'بلا نبذة', roleAr: 'عضو', isPublished: true } });
+    const briefEn = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'نبذة إنجليزية', roleAr: 'عضو', briefEn: 'A short bio', isPublished: true } });
+    const draft = await api('POST', '/admin/members', { body: { bodyId: gb.id, nameAr: 'مسودة', roleAr: 'عضو', isPublished: false } });
+    assert(bare.status === 201 && briefEn.status === 201 && draft.status === 201, 'member create failed');
+    const report = await api('GET', '/admin/media/integrity');
+    assert(report.status === 200, `integrity report failed: ${report.status}`);
+    const list = report.body.coverage.membersWithoutBrief;
+    assert(Array.isArray(list), `coverage must carry membersWithoutBrief, got ${JSON.stringify(report.body.coverage)}`);
+    assert(list.includes(bare.body.id), 'a published member with no brief must be listed');
+    assert(!list.includes(briefEn.body.id), 'a brief in either language is enough');
+    assert(!list.includes(draft.body.id), 'a draft is not listed');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Doc 51 — partner pages + placement dashboard (PR G, migration 015)
+
+/** Creates partners for one case and deletes them afterwards, whatever happens. */
+async function withPartners(fn) {
+  const created = [];
+  const make = async (overrides = {}) => {
+    const res = await api('POST', '/admin/partners', { body: { nameAr: 'شريك اختبار', isPublished: true, ...overrides } });
+    if (res.status === 201) created.push(res.body.id);
+    return res;
+  };
+  try {
+    return await fn(make);
+  } finally {
+    for (const id of created) await api('DELETE', `/admin/partners/${id}`);
+  }
+}
+
+const uniqueName = (label) => `${label} ${Date.now()} ${Math.floor(Math.random() * 1e6)}`;
+const partnersList = () => fetch(`${BASE}/partners?limit=48`).then((r) => r.json());
+const homePartners = () => fetch(`${BASE}/home`).then((r) => r.json());
+
+test('doc 51 §3.1: the placement matrix — published × show_on_home × show_on_page across /home, /partners and /partners/:slug', async () => {
+  await withPartners(async (make) => {
+    const logo = await uploadAltImage();
+    const states = [
+      { key: 'both', isPublished: true, showOnHome: true, showOnPage: true, home: true, page: true, detail: 200 },
+      { key: 'home', isPublished: true, showOnHome: true, showOnPage: false, home: true, page: false, detail: 200 },
+      { key: 'page', isPublished: true, showOnHome: false, showOnPage: true, home: false, page: true, detail: 200 },
+      { key: 'none', isPublished: true, showOnHome: false, showOnPage: false, home: false, page: false, detail: 200 },
+      { key: 'draft', isPublished: false, showOnHome: true, showOnPage: true, home: false, page: false, detail: 404 },
+    ];
+    for (const s of states) {
+      const res = await make({ nameEn: uniqueName(`Matrix ${s.key}`), logoAssetId: logo.id, isPublished: s.isPublished, showOnHome: s.showOnHome, showOnPage: s.showOnPage, homeSortOrder: -100 });
+      assert(res.status === 201, `create ${s.key} failed: ${res.status} ${JSON.stringify(res.body)}`);
+      s.partner = res.body;
+    }
+    const home = await homePartners();
+    const page = await partnersList();
+    for (const s of states) {
+      const onHome = home.partners.some((p) => p.id === s.partner.id);
+      const onPage = page.data.some((p) => p.id === s.partner.id);
+      assert(onHome === s.home, `${s.key}: on /home should be ${s.home}, got ${onHome}`);
+      assert(onPage === s.page, `${s.key}: on /partners should be ${s.page}, got ${onPage}`);
+      const detail = await fetch(`${BASE}/partners/${s.partner.slug}`);
+      assert(detail.status === s.detail, `${s.key}: /partners/${s.partner.slug} should be ${s.detail}, got ${detail.status}`);
+    }
+    const card = home.partners.find((p) => p.id === states[0].partner.id);
+    assert(card.slug === states[0].partner.slug && card.hasBody === false && typeof card.sortOrder === 'number', `the card carries slug, hasBody and (deprecated) sortOrder, got ${JSON.stringify(card)}`);
+    for (const hidden of ['showOnHome', 'showOnPage', 'homeSortOrder', 'isPublished']) {
+      assert(!(hidden in card) && !(hidden in page.data[0]), `${hidden} must never reach the wire`);
+    }
+    assert(home.partnersMeta?.total === page.total && ['logos', 'cards'].includes(home.partnersMeta.style), `partnersMeta {total = the partners page count, style}, got ${JSON.stringify(home.partnersMeta)} vs ${page.total}`);
+  });
+});
+
+test('doc 51 §3.3: partner slugs — generated from the English name, -2 on a collision, partner-<id> for an Arabic-only name; renames are checked', async () => {
+  await withPartners(async (make) => {
+    const name = uniqueName('Smoke Partner');
+    const first = await make({ nameEn: name, isPublished: false });
+    const second = await make({ nameEn: name, isPublished: false });
+    assert(first.status === 201 && second.status === 201, `create failed: ${first.status} ${second.status}`);
+    assert(/^smoke-partner-\d+-\d+$/.test(first.body.slug) && second.body.slug === `${first.body.slug}-2`, `slugs ${first.body.slug} / ${second.body.slug}`);
+    const arabic = await make({ nameAr: 'شريك 3 بلا اسم إنجليزي', isPublished: false });
+    assert(arabic.status === 201 && arabic.body.slug === `partner-${arabic.body.id}`, `an Arabic-only name gets partner-<id>, got ${arabic.body.slug}`);
+    const reserved = await make({ nameEn: 'Slugs', isPublished: false });
+    assert(reserved.body.slug !== 'slugs', `"slugs" is reserved, got ${reserved.body.slug}`);
+
+    const taken = await api('PATCH', `/admin/partners/${second.body.id}`, { body: { slug: first.body.slug } });
+    assert(taken.status === 409 && taken.body.code === 'SLUG_TAKEN', `renaming to a taken slug must be 409 SLUG_TAKEN, got ${taken.status} ${JSON.stringify(taken.body)}`);
+    for (const bad of ['slugs', 'Bad Slug', 'a--b', '-a', 'a'.repeat(192)]) {
+      const res = await api('PATCH', `/admin/partners/${second.body.id}`, { body: { slug: bad } });
+      assert(res.status === 400 && res.body.code === 'VALIDATION_FAILED', `slug "${bad.slice(0, 20)}" must be 400, got ${res.status}`);
+    }
+    const renamed = await api('PATCH', `/admin/partners/${second.body.id}`, { body: { slug: `${first.body.slug}-renamed` } });
+    assert(renamed.status === 200 && renamed.body.slug === `${first.body.slug}-renamed`, `a free slug is accepted, got ${renamed.status}`);
+  });
+});
+
+test('doc 51 §3.2: partner url is http(s) only — javascript:, a bare host and ftp: are 400, an empty field is stored as null', async () => {
+  await withPartners(async (make) => {
+    for (const bad of ['javascript:alert(1)', 'www.example.org', 'ftp://example.org', 'https://']) {
+      const res = await make({ nameEn: uniqueName('Url'), url: bad, isPublished: false });
+      assert(res.status === 400 && res.body.code === 'VALIDATION_FAILED', `url ${bad} must be 400, got ${res.status}`);
+    }
+    const empty = await make({ nameEn: uniqueName('Url'), url: '', isPublished: false });
+    assert(empty.status === 201 && empty.body.url === null, `an empty url is stored as null, got ${empty.status} ${JSON.stringify(empty.body.url)}`);
+    const ok = await api('PATCH', `/admin/partners/${empty.body.id}`, { body: { url: ' https://example.org/about ' } });
+    assert(ok.status === 200 && ok.body.url === 'https://example.org/about', `an https url is trimmed and kept, got ${ok.status} ${ok.body.url}`);
+    const resent = await api('PATCH', `/admin/partners/${empty.body.id}`, { body: { url: ok.body.url, nameEn: 'Same url re-sent' } });
+    assert(resent.status === 200, `re-sending the stored url must pass, got ${resent.status}`);
+  });
+});
+
+test('doc 51 §3.3 (D5): a logo is required to publish a partner shown on the landing page — and only then', async () => {
+  await withPartners(async (make) => {
+    const blocked = await make({ nameEn: uniqueName('No logo'), showOnHome: true });
+    assert(blocked.status === 409 && blocked.body.code === 'PUBLISH_BLOCKED', `published + showOnHome without a logo must be 409, got ${blocked.status} ${JSON.stringify(blocked.body)}`);
+    const pageOnly = await make({ nameEn: uniqueName('No logo page'), showOnHome: false });
+    assert(pageOnly.status === 201, `published, page only, no logo is fine, got ${pageOnly.status}`);
+    const toHome = await api('PATCH', `/admin/partners/${pageOnly.body.id}`, { body: { showOnHome: true } });
+    assert(toHome.status === 409 && toHome.body.code === 'PUBLISH_BLOCKED', `turning showOnHome on without a logo must be 409, got ${toHome.status}`);
+    const bare = await uploadTinyPng();
+    const noAlt = await api('PATCH', `/admin/partners/${pageOnly.body.id}`, { body: { logoAssetId: bare.id } });
+    assert(noAlt.status === 409 && noAlt.body.code === 'ALT_TEXT_REQUIRED', `a logo without alt text must be refused, got ${noAlt.status}`);
+    const draft = await make({ nameEn: uniqueName('Draft no logo'), isPublished: false, showOnHome: true });
+    assert(draft.status === 201, `a draft needs no logo, got ${draft.status}`);
+    const publish = await api('PATCH', `/admin/partners/${draft.body.id}/publish`, { body: {} });
+    assert(publish.status === 409, `publishing it on the landing page without a logo must be 409, got ${publish.status}`);
+  });
+});
+
+test('doc 51 §3.4: /partners/:slug — body rendered and sanitised, prev/next on the page order, 404 for a malformed slug, a preview token opens a draft', async () => {
+  for (const bad of ['BAD_slug!', 'a'.repeat(192), "x'or'1", 'a--b']) {
+    const res = await fetch(`${BASE}/partners/${encodeURIComponent(bad)}`);
+    assert(res.status === 404 && (await res.json()).code === 'NOT_FOUND', `a malformed slug (${bad.slice(0, 20)}) must 404`);
+  }
+  assert((await fetch(`${BASE}/partners/no-such-partner-${Date.now()}`)).status === 404, 'an unknown slug must 404');
+
+  await withPartners(async (make) => {
+    const a = await make({ nameEn: uniqueName('Order A'), showOnHome: false, sortOrder: 9001 });
+    const b = await make({ nameEn: uniqueName('Order B'), showOnHome: false, sortOrder: 9002, bodyAr: '## عن الشريك\n\nنص **مهم** <script>alert(1)</script>', briefAr: '  نبذة  ' });
+    const c = await make({ nameEn: uniqueName('Order C'), showOnHome: false, sortOrder: 9003 });
+    assert(a.status === 201 && b.status === 201 && c.status === 201, 'create failed');
+    assert(b.body.briefAr === 'نبذة', `brief is trimmed, got ${b.body.briefAr}`);
+    const res = await fetch(`${BASE}/partners/${b.body.slug}?lang=ar`);
+    assert(res.status === 200 && res.headers.get('cache-control')?.includes('public'), `detail failed or not a cached public route: ${res.status}`);
+    const detail = await res.json();
+    assert(detail.body.includes('<strong>مهم</strong>') && !detail.body.includes('<script'), `the body must be rendered and sanitised, got ${detail.body}`);
+    assert(detail.hasBody === true && detail.brief === 'نبذة', 'the detail carries the card fields');
+    assert(detail.prev?.slug === a.body.slug && detail.next?.slug === c.body.slug, `prev/next on the page order, got ${JSON.stringify([detail.prev, detail.next])}`);
+
+    const card = (await partnersList()).data.find((p) => p.id === b.body.id);
+    assert(card && card.hasBody === true && !('body' in card) && !('bodyAr' in card), 'the list carries hasBody, never the body');
+
+    const draft = await make({ nameEn: uniqueName('Preview'), isPublished: false });
+    assert((await fetch(`${BASE}/partners/${draft.body.slug}`)).status === 404, 'a draft must 404');
+    const minted = await api('GET', `/admin/preview-token?collection=partners&id=${draft.body.id}`);
+    assert(minted.status === 200, `minting a partners preview token failed: ${minted.status} ${JSON.stringify(minted.body)}`);
+    const preview = await fetch(`${BASE}/partners/${draft.body.slug}?preview=${minted.body.token}`);
+    assert(preview.status === 200 && preview.headers.get('cache-control') === 'private, no-store', `a preview token must unlock the draft, uncached, got ${preview.status} ${preview.headers.get('cache-control')}`);
+    assert((await fetch(`${BASE}/partners/${draft.body.slug}`)).status === 404, 'the preview must not be cached for anonymous readers');
+
+    const slugs = await fetch(`${BASE}/partners/slugs`).then((r) => r.json());
+    assert(Array.isArray(slugs) && slugs.some((s) => s.slug === a.body.slug) && !slugs.some((s) => s.slug === draft.body.slug), '/partners/slugs lists published partners, never drafts');
+    assert(Object.keys(slugs[0]).sort().join() === 'slug,updatedAt', `/partners/slugs entries are {slug, updatedAt}, got ${JSON.stringify(slugs[0])}`);
+  });
+});
+
+test('doc 51 §3.3/§3.5: POST /admin/partners/home-order reorders /home (purged), the home limit caps it, settings round-trip', async () => {
+  const before = (await api('GET', '/admin/settings')).body;
+  await withPartners(async (make) => {
+    const logo = await uploadAltImage();
+    const a = await make({ nameEn: uniqueName('Home A'), logoAssetId: logo.id, homeSortOrder: -20 });
+    const b = await make({ nameEn: uniqueName('Home B'), logoAssetId: logo.id, homeSortOrder: -10 });
+    assert(a.status === 201 && b.status === 201, 'create failed');
+    const ids = (home) => home.partners.map((p) => p.id);
+    const first = ids(await homePartners());
+    assert(first.indexOf(a.body.id) === 0 && first.indexOf(b.body.id) === 1, `homeSortOrder orders /home, got ${first}`);
+
+    const reorder = await api('POST', '/admin/partners/home-order', { body: { ids: [b.body.id, a.body.id] } });
+    assert(reorder.status === 200 && reorder.body.reordered === 2, `home-order failed: ${reorder.status} ${JSON.stringify(reorder.body)}`);
+    const after = ids(await homePartners());
+    assert(after.indexOf(b.body.id) < after.indexOf(a.body.id), `home-order must reorder /home at once (purged), got ${after}`);
+    const row = (await api('GET', `/admin/partners/${b.body.id}`)).body;
+    assert(row.homeSortOrder === 0 && row.sortOrder === b.body.sortOrder, 'home-order writes home_sort_order only, never sort_order');
+
+    for (const body of [{ ids: [] }, { ids: [a.body.id, a.body.id] }, { ids: ['999999999'] }, { ids: ['abc'] }]) {
+      const res = await api('POST', '/admin/partners/home-order', { body });
+      assert(res.status === 400, `home-order ${JSON.stringify(body)} must be 400, got ${res.status}`);
+    }
+    const editor = await editorSession();
+    const asEditor = await api('POST', '/admin/partners/home-order', { body: { ids: [a.body.id, b.body.id] }, session: editor });
+    assert(asEditor.status === 200, `an editor may reorder the landing page, got ${asEditor.status}`);
+
+    try {
+      for (const bad of [0, 25]) {
+        const res = await api('PUT', '/admin/settings', { body: { partnersHomeLimit: bad } });
+        assert(res.status === 400, `partnersHomeLimit ${bad} must be 400, got ${res.status}`);
+      }
+      const set = await api('PUT', '/admin/settings', { body: { partnersHomeLimit: 1, partnersHomeStyle: 'logos', partnersPageIntroAr: 'شركاؤنا **الكرام** <script>x</script>' } });
+      assert(set.status === 200 && set.body.partnersHomeLimit === 1 && set.body.partnersHomeStyle === 'logos', `settings save failed: ${set.status} ${JSON.stringify(set.body)}`);
+      const home = await homePartners();
+      assert(home.partners.length === 1 && home.partnersMeta.style === 'logos', `the home limit caps /home and the style is served, got ${home.partners.length} ${home.partnersMeta.style}`);
+      const page = await fetch(`${BASE}/partners?lang=ar`).then((r) => r.json());
+      assert(page.intro?.includes('<strong>الكرام</strong>') && !page.intro.includes('<script'), `the partners page intro is rendered from settings (purged), got ${page.intro}`);
+    } finally {
+      await api('PUT', '/admin/settings', {
+        body: {
+          partnersHomeLimit: before.partnersHomeLimit,
+          partnersHomeStyle: before.partnersHomeStyle,
+          partnersPageIntroAr: before.partnersPageIntroAr,
+          partnersPageIntroEn: before.partnersPageIntroEn,
+        },
+      });
+    }
+  });
+});
+
+test('doc 51 §3: editing a logo\'s alt text in the media library purges /partners', async () => {
+  await withPartners(async (make) => {
+    const logo = await uploadAltImage();
+    const p = await make({ nameEn: uniqueName('Alt'), logoAssetId: logo.id, showOnHome: false });
+    assert(p.status === 201, `create failed: ${p.status}`);
+    const first = await fetch(`${BASE}/partners/${p.body.slug}?lang=ar`).then((r) => r.json());
+    assert(first.logoAsset?.alt === 'صورة اختبار', `alt before, got ${JSON.stringify(first.logoAsset)}`);
+    await fetch(`${BASE}/partners?limit=48`); // warm the list cache too
+    const patched = await api('PATCH', `/admin/media/${logo.id}`, { body: { altAr: 'شعار جديد' } });
+    assert(patched.status === 200, `alt edit failed: ${patched.status}`);
+    const detail = await fetch(`${BASE}/partners/${p.body.slug}?lang=ar`).then((r) => r.json());
+    assert(detail.logoAsset.alt === 'شعار جديد', `an alt-text edit must purge /partners/:slug, got ${detail.logoAsset.alt}`);
+    const list = await fetch(`${BASE}/partners?limit=48&lang=ar`).then((r) => r.json());
+    assert(list.data.find((x) => x.id === p.body.id)?.logoAsset.alt === 'شعار جديد', 'an alt-text edit must purge /partners');
+  });
+});
+
+test('doc 51 §3: the integrity report lists published partners shown on /home without a logo', async () => {
+  const report = await api('GET', '/admin/media/integrity');
+  assert(report.status === 200 && Array.isArray(report.body.coverage.partnersOnHomeWithoutLogo), `coverage must carry partnersOnHomeWithoutLogo, got ${JSON.stringify(report.body.coverage)}`);
+  // A row saved before migration 015 (no logo, still on /home) — written directly, since the API refuses it now.
+  await withDb(async (db) => {
+    const [res] = await db.query("INSERT INTO partners (slug, name_ar, is_published, show_on_home) VALUES (?, 'قديم', 1, 1)", [`smoke-legacy-${Date.now()}`]);
+    try {
+      const listed = (await api('GET', '/admin/media/integrity')).body.coverage.partnersOnHomeWithoutLogo;
+      assert(listed.includes(String(res.insertId)), 'a published, logo-less partner on /home must be listed');
+      const fix = await api('PATCH', `/admin/partners/${res.insertId}`, { body: { showOnHome: false } });
+      assert(fix.status === 200, `turning showOnHome off must always be possible, got ${fix.status} ${JSON.stringify(fix.body)}`);
+    } finally {
+      await db.query('DELETE FROM partners WHERE id = ?', [res.insertId]);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
