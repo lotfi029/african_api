@@ -46,6 +46,8 @@ export const updateSiteSettingsSchema = z
     videoTitleAr: z.string().max(120).nullable().optional(),
     videoTitleEn: z.string().max(120).nullable().optional(),
     introSourceUrl: z.string().max(500).nullable().optional(),
+    // 016: the hero video's thumbnail (an image asset with Arabic alt text); null clears it.
+    introCoverAssetId: z.string().regex(/^\d+$/).nullable().optional(),
     gateTitleAr: z.string().max(191).nullable().optional(),
     gateTitleEn: z.string().max(191).nullable().optional(),
     gateLedeAr: z.string().nullable().optional(),

@@ -10,7 +10,7 @@
 --   languages, doc_categories (the 8 document pages), governance_bodies
 --   (board / assembly - no intro, no cover), site_settings (title, tagline,
 --   placement defaults - edit them in the dashboard), mail_settings,
---   mail_templates, redirects (old-site URLs), schema_migrations (001-015,
+--   mail_templates, redirects (old-site URLs), schema_migrations (001-016,
 --   no dev fixtures), typeorm_metadata.
 -- EMPTY: every content table - posts, library, documents, members,
 --   meetings, partners, licences, products, donations, about items, stats,
@@ -32,7 +32,7 @@
 --      sign in to the dashboard with the bootstrap admin.
 --
 -- VERIFY (after step 2):
---   SELECT COUNT(*) FROM schema_migrations;   -- 14
+--   SELECT COUNT(*) FROM schema_migrations;   -- 15
 --   SELECT COUNT(*) FROM users;               -- 0 (1 after step 3)
 --   SELECT COUNT(*) FROM posts;               -- 0
 --
@@ -744,6 +744,7 @@ CREATE TABLE `site_settings` (
   `intro_source_url` varchar(500) DEFAULT NULL,
   `intro_source_type` enum('youtube','soundcloud','spotify','upload','link') DEFAULT NULL,
   `intro_embed_url` varchar(500) DEFAULT NULL,
+  `intro_cover_asset_id` bigint(20) unsigned DEFAULT NULL,
   `gate_title_ar` varchar(191) DEFAULT NULL,
   `gate_title_en` varchar(191) DEFAULT NULL,
   `gate_lede_ar` text DEFAULT NULL,
@@ -764,6 +765,8 @@ CREATE TABLE `site_settings` (
   `partners_page_intro_en` text DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `fk_settings_user` (`updated_by`),
+  KEY `fk_settings_intro_cover` (`intro_cover_asset_id`),
+  CONSTRAINT `fk_settings_intro_cover` FOREIGN KEY (`intro_cover_asset_id`) REFERENCES `media_assets` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_settings_user` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
   CONSTRAINT `ck_settings_single` CHECK (`id` = 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -933,6 +936,7 @@ INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('012_channel_i
 INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('013_user_create.sql','2026-10-09 21:53:47.909');
 INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('014_assembly_and_doc_pages.sql','2026-10-09 21:53:47.918');
 INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('015_partner_pages.sql','2026-10-09 21:53:47.940');
+INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('016_hero_video_cover.sql','2026-10-10 15:00:00.000');
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;

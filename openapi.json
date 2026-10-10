@@ -4813,6 +4813,25 @@
         ]
       }
     },
+    "/admin/settings/intro-cover/refresh": {
+      "post": {
+        "operationId": "SiteSettingsController_refreshIntroCover",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SiteSettings"
+        ]
+      }
+    },
     "/home": {
       "get": {
         "operationId": "HomeController_get",
@@ -9194,6 +9213,11 @@
           "introSourceUrl": {
             "type": "string",
             "maxLength": 500,
+            "nullable": true
+          },
+          "introCoverAssetId": {
+            "type": "string",
+            "pattern": "^\\d+$",
             "nullable": true
           },
           "gateTitleAr": {

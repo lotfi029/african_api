@@ -25,7 +25,7 @@ import { CacheService } from '../cache/cache.service.js';
  * and licences (licensing — doc 45 §E2). `partners` (doc 51 §3) is here
  * because GET /partners and /partners/:slug serve a logo's alt text and
  * preview state, so an edit to either must purge them too. Tagging the memo with all of these
- * therefore covers every one of the twelve FK owners `isPubliclyReadable`'s query itself enumerates —
+ * therefore covers every one of the thirteen FK owners `isPubliclyReadable`'s query itself enumerates —
  * whichever owning row's publish state actually changed, one of its
  * collection's existing purge points invalidates this memo for free.
  */
@@ -41,7 +41,7 @@ export const ASSET_PUBLIC_MEMO_TAGS = ['home', 'news', 'governance', 'library', 
 export const MEDIA_INTEGRITY_TAG = 'media-integrity';
 
 /** One `?` per asset-id reference in the two ownership queries below (library_items counts twice). */
-const OWNER_QUERY_PARAMS = 13;
+const OWNER_QUERY_PARAMS = 14;
 
 // FR-F-02 governs (your decision) — 20 MB is the outer multipart body guard
 // (main.ts / multer limits); these are the real per-kind limits checked
@@ -385,7 +385,7 @@ export class MediaService {
    * and permanently by anyone who obtained the UUID, and `sendFile` set a
    * one-year immutable cache header on it.
    *
-   * Same twelve-FK enumeration as `findUsages`, but as an existence check
+   * Same thirteen-FK enumeration as `findUsages`, but as an existence check
    * joined to each owning row's `is_published` rather than a usage list —
    * an asset is publicly readable only if at least one row referencing it
    * is itself published. `meeting_attachments` has no publish flag of its
@@ -398,7 +398,7 @@ export class MediaService {
    * boolean memo store. `files.controller.ts`'s two routes are
    * `@SkipThrottle()`d as the hottest read path in the API (B1-1); without
    * this, every `/files/:publicId/:variant` request ran three queries where
-   * it used to run two — `findByPublicId` + this twelve-branch UNION +
+   * it used to run two — `findByPublicId` + this thirteen-branch UNION +
    * `findVariant` — and a single twenty-cover page multiplied that into
    * sixty queries and twenty unions. See ASSET_PUBLIC_MEMO_TAGS above for
    * why those five tags are enough to have this invalidated by every
@@ -438,6 +438,7 @@ export class MediaService {
          UNION ALL SELECT 1 FROM beneficiary_posts WHERE cover_asset_id = ? AND is_published = 1
          UNION ALL SELECT 1 FROM beneficiary_post_attachments ba JOIN beneficiary_posts bp ON bp.id = ba.post_id WHERE ba.asset_id = ? AND bp.is_published = 1
          UNION ALL SELECT 1 FROM licences WHERE asset_id = ? AND is_published = 1
+         UNION ALL SELECT 1 FROM site_settings WHERE intro_cover_asset_id = ?
        ) AS isPublic`,
       Array<string>(OWNER_QUERY_PARAMS).fill(assetId),
     );
@@ -469,7 +470,7 @@ export class MediaService {
   }
 
   /**
-   * Every FK with ON DELETE RESTRICT pointing at media_assets, all twelve
+   * Every FK with ON DELETE RESTRICT pointing at media_assets, all thirteen
    * tables (12-database.md §5 — the conformance pass added channels and
    * meeting_attachments, the two that get forgotten; beneficiary_posts and
    * beneficiary_post_attachments joined them with migrations 006/007, licences
@@ -477,7 +478,7 @@ export class MediaService {
    * (trap 3) is the backstop this query exists to make unnecessary; the
    * global filter still maps it if some future write path bypasses this.
    *
-   * isPubliclyReadable() above lists the same twelve owners — add an owner
+   * isPubliclyReadable() above lists the same thirteen owners — add an owner
    * here, add it there too.
    */
   async findUsages(assetId: string): Promise<AssetUsage[]> {
@@ -495,7 +496,8 @@ export class MediaService {
        UNION ALL SELECT 'beneficiary_posts', id, title_ar FROM beneficiary_posts WHERE cover_asset_id = ?
        UNION ALL SELECT 'beneficiary_post_attachments', bp.id, bp.title_ar
                         FROM beneficiary_post_attachments ba JOIN beneficiary_posts bp ON bp.id = ba.post_id WHERE ba.asset_id = ?
-       UNION ALL SELECT 'licences',   id, title_ar FROM licences   WHERE asset_id = ?`,
+       UNION ALL SELECT 'licences',   id, title_ar FROM licences   WHERE asset_id = ?
+       UNION ALL SELECT 'site_settings', id, 'الواجهة والفيديو' FROM site_settings WHERE intro_cover_asset_id = ?`,
       Array<string>(OWNER_QUERY_PARAMS).fill(assetId),
     );
     return rows;
