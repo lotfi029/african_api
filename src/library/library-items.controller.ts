@@ -1,10 +1,10 @@
-import { Body, Controller, Get, HttpCode, Logger, Param, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { CrudController, isHousekeepingPatch } from '../common/crud/crud.factory.js';
 import { CacheService } from '../cache/cache.service.js';
-import { MediaService, MAX_IMAGE_BYTES } from '../media/media.service.js';
+import { ArtworkService } from '../media/artwork.service.js';
 import { LibraryItem, type LibraryItemType, type ProviderSourceType } from '../database/entities/library-item.entity.js';
 import { resolveProvider, youtubeHqDefaultUrl, youtubeMaxResUrl } from './providers/provider-resolver.js';
 import { buildLibrarySearchText } from './search-text.js';
@@ -20,17 +20,8 @@ import {
   updateLibraryItemSchema,
 } from './dto/library-item.dto.js';
 
-/** I-5: providers whose oEmbed artwork URL `downloadArtwork` is allowed to fetch — anything else returns null. */
-const ARTWORK_ALLOWED_HOSTS = new Set(['i.ytimg.com', 'i.scdn.co', 'sndcdn.com']);
-const ARTWORK_ALLOWED_SUFFIX = '.sndcdn.com';
-const ARTWORK_FETCH_TIMEOUT_MS = 5000;
-
 /** Doc 45 §B2: the sources refresh-cover can fetch artwork from. */
 const ARTWORK_PROVIDERS = new Set<ProviderSourceType>(['youtube', 'soundcloud', 'spotify']);
-
-function isAllowedArtworkHost(hostname: string): boolean {
-  return ARTWORK_ALLOWED_HOSTS.has(hostname) || hostname.endsWith(ARTWORK_ALLOWED_SUFFIX);
-}
 
 /** 12-database.md §3.5's matrix — `image` isn't in it: image items never go through the resolver. */
 const TYPE_SOURCE_MATRIX: Record<Exclude<LibraryItemType, 'image'>, ProviderSourceType[]> = {
@@ -80,13 +71,12 @@ const BaseLibraryItemsController = CrudController<LibraryItem>({
 
 @Controller('admin/library')
 export class LibraryItemsController extends BaseLibraryItemsController {
-  private readonly logger = new Logger(LibraryItemsController.name);
 
   constructor(
     @InjectRepository(LibraryItem) repo: Repository<LibraryItem>,
     cache: CacheService,
     @InjectDataSource() dataSource: DataSource,
-    private readonly mediaService: MediaService,
+    private readonly artwork: ArtworkService,
   ) {
     super(repo, cache, dataSource);
   }
@@ -192,10 +182,8 @@ export class LibraryItemsController extends BaseLibraryItemsController {
       if (artworkUrl) candidates.push(artworkUrl);
     }
 
-    for (const url of candidates) {
-      const coverAssetId = await this.downloadArtwork(url, req.user!.id, altAr);
-      if (coverAssetId) return super.update(id, { coverAssetId }, req);
-    }
+    const coverAssetId = await this.artwork.downloadFirst(candidates, req.user!.id, altAr);
+    if (coverAssetId) return super.update(id, { coverAssetId }, req);
     throw new ProblemException(502, ErrorCode.ARTWORK_UNAVAILABLE, "The provider's artwork could not be downloaded — the cover is unchanged");
   }
 
@@ -294,89 +282,10 @@ export class LibraryItemsController extends BaseLibraryItemsController {
       // the item's own title (always a non-empty, required field) means
       // this cover always has real alt text, closing the gate entirely.
       const altAr = resolution.oembed.title ?? fallbackTitleAr;
-      const coverAssetId = await this.downloadArtwork(resolution.oembed.artworkUrl, uploaderId, altAr);
+      const coverAssetId = await this.artwork.download(resolution.oembed.artworkUrl, uploaderId, altAr);
       if (coverAssetId) patch.coverAssetId = coverAssetId;
     }
 
     return patch;
-  }
-
-  /**
-   * FR-L-14: artwork is copied into media_assets, never hot-linked. Failure
-   * here is not fatal — the item just saves without a cover, which is
-   * already a handled state (`publishRules` requires a resolved provider
-   * link, not a cover, for non-image types).
-   *
-   * I-5 hardening: host allow-list (a resolver-supplied URL, but still an
-   * outbound fetch to an address this process doesn't control), no more
-   * than one redirect hop (B1-6), a 5s timeout covering both fetches, and
-   * a streamed size cap instead of buffering an unbounded response with
-   * `arrayBuffer()`.
-   */
-  private async downloadArtwork(url: string, uploaderId: string, altAr: string): Promise<string | null> {
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch {
-      return null;
-    }
-    if (!isAllowedArtworkHost(parsed.hostname)) return null;
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), ARTWORK_FETCH_TIMEOUT_MS);
-    try {
-      let res = await fetch(parsed, { redirect: 'manual', signal: controller.signal });
-
-      // B1-6: `redirect: 'manual'` means a 3xx comes back as a normal
-      // response (Node's fetch, unlike a browser's, does not opaque-filter
-      // it — status and headers are readable) rather than being followed,
-      // so a provider that redirects its artwork (SoundCloud/Spotify, in
-      // practice — YouTube serves i.ytimg.com directly and never hit this)
-      // silently produced no cover on every item, with nothing logged to
-      // say why. One hop only, and the target host is re-validated against
-      // the same allow-list before it's fetched — an artwork URL redirecting
-      // to an arbitrary host is not a hop worth following blindly.
-      if (res.status >= 300 && res.status < 400) {
-        const location = res.headers.get('location');
-        const redirectTarget = location ? this.safeResolveRedirect(location, parsed) : null;
-        if (!redirectTarget || !isAllowedArtworkHost(redirectTarget.hostname)) {
-          this.logger.warn(`Artwork redirect skipped (disallowed or missing target): ${url} -> ${location ?? '(no Location header)'}`);
-          return null;
-        }
-        res = await fetch(redirectTarget, { redirect: 'manual', signal: controller.signal });
-      }
-
-      if (!res.ok || !res.body) return null;
-
-      const reader = res.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        if (total > MAX_IMAGE_BYTES) {
-          await reader.cancel();
-          return null;
-        }
-        chunks.push(value);
-      }
-
-      const buffer = Buffer.concat(chunks);
-      const { asset } = await this.mediaService.upload(buffer, 'cover.jpg', uploaderId, altAr);
-      return asset.id;
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  private safeResolveRedirect(location: string, base: URL): URL | null {
-    try {
-      return new URL(location, base);
-    } catch {
-      return null;
-    }
   }
 }
