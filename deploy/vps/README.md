@@ -13,7 +13,7 @@ internet ──443──▶ edge Caddy (/srv/edge, the only published ports)
                     └──────────────────────────────────────────▶ api (africa_api, :3000)
                                                                          │
                                                                          ▼
-                                                                  db (MariaDB 11.8)
+                                                                  db (MySQL 8.4)
 ```
 
 - **Only `web` is public.** Its SSR server already proxies `/api`, `/files` and `GET /health` to
@@ -66,20 +66,24 @@ On the VPS, in `/srv/africa/africa-deploy`:
 
 ```bash
 cp .env.example .env && cp api.env.example api.env && chmod 600 .env api.env
-openssl rand -hex 24      # -> MARIADB_ROOT_PASSWORD in .env
-openssl rand -hex 24      # -> MARIADB_PASSWORD in .env, and in api.env's DATABASE_URL
+openssl rand -hex 24      # -> MYSQL_ROOT_PASSWORD in .env
+openssl rand -hex 24      # -> MYSQL_PASSWORD in .env, and in api.env's DATABASE_URL
 openssl rand -base64 32   # -> APP_ENCRYPTION_KEY in api.env
 openssl rand -hex 32      # -> IP_HASH_SALT in api.env
 nano .env api.env
 ```
 
-- `DATABASE_URL=mysql://africa_api:<MARIADB_PASSWORD>@db:3306/africa_db`. Use hex passwords, so
+- `DATABASE_URL=mysql://africa_api:<MYSQL_PASSWORD>@db:3306/africa_db`. Use hex passwords, so
   nothing needs URL-encoding.
 - `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` (8+ characters): the dashboard login. The
   API creates this admin on its first start (`src/auth/bootstrap.service.ts`). It never changes
   an existing admin's password; to replace a lost one, see §4.4.
 - `APP_ENCRYPTION_KEY` encrypts the stored SMTP password. It is **permanent**: keep it in your
   password manager. Changing it later means re-entering the SMTP password in the dashboard.
+- Leave `API_TAG=` and `WEB_TAG=` in `.env` empty. Each is the image tag that is running: the
+  12-character commit the image was built from. Empty means `latest` (first boot only). Every
+  release (`./deploy.sh api <tag>`, from GitHub Actions or by hand) writes the new tag there, and
+  a failed release puts the old one back. That way a reboot keeps the same versions.
 - Never commit either file, and never put them in a chat or a ticket.
 
 ### 1.4 The edge network must exist
@@ -100,7 +104,7 @@ cd /srv/africa/africa-deploy
 `init`:
 1. pulls the images;
 2. copies `scripts/darafrica-production-fresh.sql` out of the API image into `init/`;
-3. starts MariaDB, which imports that file on its first boot: schema 015, configuration seed
+3. starts MySQL, which imports that file on its first boot: schema 015, configuration seed
    rows only, no content;
 4. starts the API (which creates the admin), then the web, and waits for each to be healthy.
 
@@ -240,7 +244,7 @@ in the `africa_assets` volume, so a backup is always both halves, taken together
 the server (`scp`). A database without its files restores to broken images.
 
 Restore the database:
-`gunzip -c db-….sql.gz | docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"'`
+`gunzip -c db-….sql.gz | docker compose exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'`
 
 Restore the files:
 `docker compose run --rm --no-deps -T --entrypoint tar api xzf - -C /data < assets-….tar.gz`
@@ -266,7 +270,7 @@ admin and reset it from Admin → Users, or:
   API). Fixing it means forwarding `X-Forwarded-For` from `src/server.ts` and trusting two hops
   in the API: a follow-up, not part of this move.
 - **One VPS, two sites:** a VPS reboot or Caddy outage takes down ta3lom and Africa together.
-- **Memory:** the Africa stack is capped at about 1.9 GB (MariaDB 1 GB, API 512 MB, web 384 MB)
+- **Memory:** the Africa stack is capped at about 1.9 GB (MySQL 1 GB, API 512 MB, web 384 MB)
   on an 8 GB machine that also runs ta3lom.
 
 ## 6. Dry run (9 Oct 2026, in a sandbox, not on the VPS)

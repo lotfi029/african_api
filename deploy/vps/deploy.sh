@@ -128,7 +128,7 @@ cmd_backup() {
   local stamp
   stamp=$(date -u +%Y%m%d-%H%M%S)
   log "dumping the database"
-  dc exec -T db sh -c 'exec mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction --routines "$MARIADB_DATABASE"' \
+  dc exec -T db sh -c 'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --triggers --no-tablespaces "$MYSQL_DATABASE"' \
     | gzip >"backups/db-$stamp.sql.gz"
   log "archiving uploads"
   dc run --rm --no-deps --entrypoint tar api czf - -C /data assets >"backups/assets-$stamp.tar.gz"
