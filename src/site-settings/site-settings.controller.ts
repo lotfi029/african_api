@@ -1,12 +1,15 @@
-import { Body, Controller, Get, Put, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Put, Req } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiCookieAuth } from '@nestjs/swagger';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { CacheService } from '../cache/cache.service.js';
 import { declarePurger } from '../cache/cache-tag-registry.js';
 import { SiteSettings } from '../database/entities/site-settings.entity.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
-import { resolveProvider } from '../library/providers/provider-resolver.js';
+import { matchProviderUrl, resolveProvider, youtubeHqDefaultUrl, youtubeMaxResUrl } from '../library/providers/provider-resolver.js';
+import { ArtworkService } from '../media/artwork.service.js';
+import { assertAltTextReady } from '../common/crud/crud.factory.js';
 import type { RequestContext } from '../common/request-context.js';
 import { UpdateSiteSettingsDto, type SiteLocation } from './dto/site-settings.dto.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
@@ -38,6 +41,8 @@ export class SiteSettingsController {
   constructor(
     @InjectRepository(SiteSettings) private readonly repo: Repository<SiteSettings>,
     private readonly cache: CacheService,
+    private readonly artwork: ArtworkService,
+    @InjectDataSource() private readonly dataSource: DataSource,
   ) {
     // 'partners': GET /partners serves the page intro (doc 51 §3.4).
     declarePurger('site_settings', 'home', 'partners');
@@ -54,6 +59,10 @@ export class SiteSettingsController {
     const before = { ...entity };
 
     await this.assertLicenceFieldsUnchanged(dto, entity);
+    // The form sends every field on each save: only a different value is a choice.
+    const coverChosen = dto.introCoverAssetId !== undefined && dto.introCoverAssetId !== entity.introCoverAssetId;
+    if (coverChosen && dto.introCoverAssetId) await this.assertCoverUsable(dto.introCoverAssetId);
+    const previousSourceUrl = entity.introSourceUrl;
 
     const { location, ...fields } = dto;
     Object.assign(entity, fields);
@@ -83,6 +92,61 @@ export class SiteSettingsController {
       }
     }
 
+    // 016: a new YouTube link brings its own thumbnail, unless this same save
+    // picked one. A failed download keeps the current thumbnail.
+    if (!coverChosen && entity.introSourceUrl !== previousSourceUrl && entity.introSourceType === 'youtube') {
+      const fetched = await this.fetchYoutubeCover(entity, req.user!.id);
+      if (fetched) entity.introCoverAssetId = fetched;
+    }
+
+    return this.saveAndAudit(entity, before, req);
+  }
+
+  /**
+   * 016: re-download the hero video's thumbnail from YouTube (a link saved
+   * before 016 has none). Mirrors the library's refresh-cover: 409 when the
+   * link isn't YouTube, 502 when the image can't be fetched — nothing changes.
+   */
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('intro-cover/refresh')
+  async refreshIntroCover(@Req() req: RequestContext): Promise<AdminSiteSettings> {
+    const entity = await this.findSingleton();
+    const before = { ...entity };
+    if (entity.introSourceType !== 'youtube' || !entity.introSourceUrl) {
+      throw new ProblemException(409, ErrorCode.COVER_NOT_REFRESHABLE, 'The hero video has no YouTube link to fetch a thumbnail from', {
+        field: 'introSourceUrl',
+      });
+    }
+    const fetched = await this.fetchYoutubeCover(entity, req.user!.id);
+    if (!fetched) {
+      throw new ProblemException(502, ErrorCode.ARTWORK_UNAVAILABLE, "YouTube's thumbnail could not be downloaded — the thumbnail is unchanged");
+    }
+    entity.introCoverAssetId = fetched;
+    return this.saveAndAudit(entity, before, req);
+  }
+
+  private async fetchYoutubeCover(entity: SiteSettings, uploaderId: string): Promise<string | null> {
+    // The stored link is already canonical; matching it needs no network call.
+    const match = entity.introSourceUrl ? matchProviderUrl(entity.introSourceUrl) : null;
+    if (match?.sourceType !== 'youtube') return null;
+    const altAr = entity.videoTitleAr?.trim() || entity.heroTitleAr;
+    return this.artwork.downloadFirst([youtubeMaxResUrl(match.providerRef), youtubeHqDefaultUrl(match.providerRef)], uploaderId, altAr);
+  }
+
+  /** An existing image with Arabic alt text — what every cover field requires. */
+  private async assertCoverUsable(assetId: string): Promise<void> {
+    const rows: { kind: string }[] = await this.dataSource.query('SELECT kind FROM media_assets WHERE id = ?', [assetId]);
+    if (rows.length === 0) {
+      throw new ProblemException(404, ErrorCode.NOT_FOUND, 'The chosen file no longer exists', { field: 'introCoverAssetId' });
+    }
+    if (rows[0].kind !== 'image') {
+      throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, 'The video thumbnail must be an image', { field: 'introCoverAssetId' });
+    }
+    await assertAltTextReady(this.dataSource, { introCoverAssetId: assetId });
+  }
+
+  private async saveAndAudit(entity: SiteSettings, before: SiteSettings, req: RequestContext): Promise<AdminSiteSettings> {
     entity.updatedBy = req.user!.id;
     const saved = await this.repo.save(entity); // save() on an existing PK issues UPDATE, never INSERT.
 

@@ -549,6 +549,33 @@ test('H1/H2: an absurd page number and a non-string query value never 500 on eit
 // ---------------------------------------------------------------------------
 // H5
 
+test('016: the hero video thumbnail — picked image is public on /home, refuses deletion while used, and clears', async () => {
+  const before = (await api('GET', '/admin/settings')).body;
+  const noAlt = await uploadTinyPng();
+  const refused = await api('PUT', '/admin/settings', { body: { introCoverAssetId: noAlt.id } });
+  assert(refused.status === 409, `an alt-less image must be refused (409), got ${refused.status}`);
+
+  const asset = await uploadAltImage();
+  try {
+    const set = await api('PUT', '/admin/settings', { body: { introCoverAssetId: asset.id } });
+    assert(set.status === 200 && set.body.introCoverAssetId === asset.id, `set failed: ${set.status} ${JSON.stringify(set.body)}`);
+
+    const home = await fetch(`${BASE}/home`).then((r) => r.json());
+    assert(home.settings.introCoverAsset?.publicId === asset.publicId, `/home settings.introCoverAsset: ${JSON.stringify(home.settings.introCoverAsset)}`);
+    const pub = await fetch(filesUrl(asset.publicId, '/card'));
+    assert(pub.status === 200, `the hero thumbnail must be public, got ${pub.status}`);
+
+    const del = await api('DELETE', `/admin/media/${asset.id}`);
+    assert(del.status === 409, `deleting a used thumbnail must be 409, got ${del.status}`);
+    assert(del.body.usages?.some((u) => u.entity === 'site_settings'), `usages: ${JSON.stringify(del.body.usages)}`);
+  } finally {
+    const cleared = await api('PUT', '/admin/settings', { body: { introCoverAssetId: before.introCoverAssetId ?? null } });
+    assert(cleared.status === 200, `restore failed: ${cleared.status}`);
+  }
+  const after = await fetch(`${BASE}/home`).then((r) => r.json());
+  assert((after.settings.introCoverAsset?.publicId ?? null) !== asset.publicId || before.introCoverAssetId === asset.id, 'cleared thumbnail still on /home');
+});
+
 test('H5: /files/:publicId is gated on the owning row\'s publish state', async () => {
   // A fresh, unpublished item this case owns (finding D in 29-backend-
   // fix-prompt.md's plan: the dev fixtures already contain 40 orphaned

@@ -204,6 +204,8 @@ export interface PublicSiteSettings {
   introSourceUrl: string | null;
   introSourceType: ProviderSourceType | null;
   introEmbedUrl: string | null;
+  /** 016: the hero video's thumbnail (needs the `introCoverAsset` relation loaded), or null. */
+  introCoverAsset: PublicMediaAsset | null;
   gateTitleAr: string | null;
   gateTitleEn: string | null;
   gateLedeAr: string | null;
@@ -236,6 +238,7 @@ export function toPublicSiteSettings(settings: SiteSettings, renderMarkdown: (ma
     introSourceUrl: settings.introSourceUrl,
     introSourceType: settings.introSourceType,
     introEmbedUrl: settings.introEmbedUrl,
+    introCoverAsset: toPublicAsset(settings.introCoverAsset),
     gateTitleAr: settings.gateTitleAr,
     gateTitleEn: settings.gateTitleEn,
     gateLedeAr: settings.gateLedeAr,

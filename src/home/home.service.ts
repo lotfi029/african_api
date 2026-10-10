@@ -131,7 +131,7 @@ export class HomeService {
       meetingCountRows,
       latestBeneficiaries,
     ] = await Promise.all([
-      this.settingsRepo.findOne({ where: { id: '1' } }),
+      this.settingsRepo.findOne({ where: { id: '1' }, relations: { introCoverAsset: true } }),
       this.statsRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
       this.aboutRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
       this.postsRepo.find({ where: { isPublished: true }, order: { publishedOn: 'DESC', id: 'DESC' }, take: NEWS_LATEST, relations: { coverAsset: true } }),

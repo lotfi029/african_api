@@ -1,5 +1,6 @@
 import { Column, Entity, JoinColumn, ManyToOne, PrimaryColumn, UpdateDateColumn } from 'typeorm';
 import { User } from './user.entity.js';
+import { MediaAsset } from './media-asset.entity.js';
 import type { ProviderSourceType } from './library-item.entity.js';
 
 export type MapProvider = 'osm' | 'google';
@@ -63,6 +64,14 @@ export class SiteSettings {
 
   @Column({ name: 'intro_embed_url', type: 'varchar', length: 500, nullable: true })
   introEmbedUrl: string | null;
+
+  /** 016: the hero video's thumbnail — auto-filled from YouTube on save, replaceable from the file library. */
+  @Column({ name: 'intro_cover_asset_id', type: 'bigint', unsigned: true, nullable: true })
+  introCoverAssetId: string | null;
+
+  @ManyToOne(() => MediaAsset, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'intro_cover_asset_id', foreignKeyConstraintName: 'fk_settings_intro_cover' })
+  introCoverAsset?: MediaAsset | null;
 
   @Column({ name: 'gate_title_ar', type: 'varchar', length: 191, nullable: true })
   gateTitleAr: string | null;
