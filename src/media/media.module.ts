@@ -6,12 +6,13 @@ import { ConfigModule } from '../config/config.module.js';
 import { MediaService } from './media.service.js';
 import { MediaController } from './media.controller.js';
 import { MediaIntegrityService } from './media-integrity.service.js';
+import { MediaNameRepairService } from './media-name-repair.service.js';
 import { CacheModule } from '../cache/cache.module.js';
 
 @Module({
   imports: [TypeOrmModule.forFeature([MediaAsset, MediaVariant]), ConfigModule, CacheModule],
   controllers: [MediaController],
-  providers: [MediaService, MediaIntegrityService],
+  providers: [MediaService, MediaIntegrityService, MediaNameRepairService],
   exports: [MediaService],
 })
 export class MediaModule {}

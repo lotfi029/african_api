@@ -56,7 +56,9 @@ export class MediaController {
   }
 
   @Post()
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MULTIPART_BODY_LIMIT } }))
+  // defParamCharset: multer reads the filename as Latin-1 by default, which
+  // turned every Arabic name into «Ø§Ù……» (upload-name.ts).
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MULTIPART_BODY_LIMIT }, defParamCharset: 'utf8' }))
   async upload(
     @UploadedFile() file: Express.Multer.File,
     @Req() req: RequestContext,
@@ -109,7 +111,7 @@ export class MediaController {
    * alt-text edit.
    */
   @Put(':id/preview')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_IMAGE_BYTES } }))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_IMAGE_BYTES }, defParamCharset: 'utf8' }))
   async setPreview(@Param('id') id: string, @UploadedFile() file: Express.Multer.File, @Req() req: RequestContext) {
     if (!file?.buffer?.length) {
       throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, 'A file is required — send it as the multipart field "file"');
