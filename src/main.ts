@@ -14,6 +14,10 @@ import { requestIdMiddleware } from './common/request-id.middleware.js';
 import { ipHashMiddleware } from './common/ip-hash.middleware.js';
 import { RedactingJsonLogger } from './common/logging/redacting-json-logger.js';
 import { resolveStorageRoot, storageRootProblem } from './config/storage-root.js';
+import { installProcessHandlers, registerAppForShutdown } from './common/process-handlers.js';
+
+// Before bootstrap(), so a rejection during startup is logged too.
+installProcessHandlers();
 
 async function bootstrap() {
   const env = loadEnv();
@@ -25,6 +29,7 @@ async function bootstrap() {
     // redacting-json-logger.ts for exactly what's redacted and why.
     logger: env.NODE_ENV === 'production' ? new RedactingJsonLogger() : undefined,
   });
+  registerAppForShutdown(app);
 
   // Deployed behind Nginx (11-architecture.md §7); without this, req.ip is
   // the proxy's address and every ip_hash column records the same value for
@@ -110,6 +115,8 @@ async function bootstrap() {
   const storageProblem = storageRootProblem(storage, env.NODE_ENV);
   if (storageProblem) Logger.error(storageProblem, undefined, 'Bootstrap');
 
+  // SIGTERM (docker stop, a redeploy) closes the DB pool and timers instead of cutting them off.
+  app.enableShutdownHooks();
   await app.listen(env.PORT);
 }
 

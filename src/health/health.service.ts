@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import v8 from 'node:v8';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import type { DataSource } from 'typeorm';
@@ -29,6 +30,16 @@ export class HealthService {
 
   commit(): string {
     return readBuildInfo().commit;
+  }
+
+  /**
+   * AFRICA-PERF-1.3: whole megabytes, so a heap creeping toward its cap is
+   * visible before the container's memory limit kills the process.
+   */
+  memory(): { rssMb: number; heapUsedMb: number; heapLimitMb: number } {
+    const mb = (n: number) => Math.round(n / 1048576);
+    const mem = process.memoryUsage();
+    return { rssMb: mb(mem.rss), heapUsedMb: mb(mem.heapUsed), heapLimitMb: mb(v8.getHeapStatistics().heap_size_limit) };
   }
 
   /** AFRICA-FIX H5: the highest real migration recorded in schema_migrations, or null if the database can't be read. */
