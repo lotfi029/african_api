@@ -42,6 +42,8 @@ export const ErrorCode = {
   FEATURE_DISABLED: 'FEATURE_DISABLED',
   /** 7.3: distinct from FEATURE_DISABLED — the flag is on, but no payment provider is wired up yet. */
   NOT_IMPLEMENTED: 'NOT_IMPLEMENTED',
+  /** AFRICA-PERF-1.1: the image queue is full (503); the upload can be retried in a moment. */
+  SERVICE_BUSY: 'SERVICE_BUSY',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
