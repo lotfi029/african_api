@@ -227,6 +227,14 @@ silently supply anything the panel is missing — including
 `ALLOW_DEV_PASSWORD_FIXUP=true`. It is gitignored; keep it out of any archive
 upload too.
 
+### 1.9 Memory cap
+
+Without a cap, Node sizes its heap from the machine's RAM, not the plan's
+limit, and the host can kill the process first (a 503, no log line). Set
+`NODE_OPTIONS=--max-old-space-size=<about 60% of the limit>` and confirm
+`memory.heapLimitMb` in `GET /health` (AFRICA-PERF-1.3). Production now runs
+on the VPS: there the value goes in `api.env`, see `deploy/vps/README.md` §4.5.
+
 ---
 
 ## 2. Environment variables

@@ -71,3 +71,10 @@ outsideBuilds}` (H2); the integrity report has a `summary` (H3); `/health` shows
 migration the database lacks (H5). The release order (bundle → API → web) and the storage backup rule
 are now at the top of `DEPLOYMENT-HOSTINGER.md`.
 
+## 8. An uncaught exception exits the process — by design
+
+Since AFRICA-PERF-1.3 (`src/common/process-handlers.ts`), an uncaught exception is logged as
+`UncaughtException`, the app is closed (DB pool, timers) for at most 5 s, and the process exits
+with code 1 so the supervisor starts a clean one (Docker's restart policy on the VPS). A stray
+promise rejection is only logged as `UnhandledRejection`; the process keeps serving.
+

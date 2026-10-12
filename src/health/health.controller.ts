@@ -17,11 +17,19 @@ export class HealthController {
    * at, public on purpose (a 7-character sha and a filename, no secrets), so
    * a deploy that skips its migration is visible in seconds. Always 200:
    * `lastMigration` is null when the database is down.
+   *
+   * AFRICA-PERF-1.3: `memory` is three integers in MB (RSS, heap used, heap
+   * limit): numbers only, no paths or secrets. Never cached, so it is live.
    */
   @Public()
   @Get()
-  async liveness(): Promise<{ status: string; commit: string; lastMigration: string | null }> {
-    return { status: 'ok', commit: this.health.commit(), lastMigration: await this.health.lastMigration() };
+  async liveness(): Promise<{
+    status: string;
+    commit: string;
+    lastMigration: string | null;
+    memory: { rssMb: number; heapUsedMb: number; heapLimitMb: number };
+  }> {
+    return { status: 'ok', commit: this.health.commit(), lastMigration: await this.health.lastMigration(), memory: this.health.memory() };
   }
 
   @Public()

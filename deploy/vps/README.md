@@ -262,6 +262,19 @@ admin and reset it from Admin → Users, or:
 1. set a new `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` in `api.env`;
 2. run `docker compose up -d api`. The new admin is created on start.
 
+### 4.5 Memory cap
+
+The `api` container has `mem_limit: 512m`. If the Node heap is allowed to grow toward that, the
+kernel kills the process before garbage collection catches up, with no log line. Cap the heap well
+below the container limit (about 60%):
+1. add `NODE_OPTIONS=--max-old-space-size=320` to `api.env`;
+2. run `docker compose up -d api`;
+3. check `GET /health`: `memory.heapLimitMb` is about 320 (it reports `rssMb`, `heapUsedMb` and
+   `heapLimitMb` in MB, AFRICA-PERF-1.3).
+
+Rollback: remove the line and run `docker compose up -d api` again. Raise the value only if
+`heapUsedMb` stays close to `heapLimitMb` in normal use, and keep it under the container limit.
+
 ## 5. Known limits
 
 - **Client IPs:** requests reach the API through two proxies (Caddy, then the web server), and
