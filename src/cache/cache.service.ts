@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { LRUCache } from 'lru-cache';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
+import { ASSET_OWNER_TAGS, ASSET_PUBLISH_TAG } from './asset-publish-tags.js';
 
 interface CacheEntry {
   value: unknown;
@@ -151,7 +152,9 @@ export class CacheService {
    * memo store is an internal implementation detail of `/files`, not
    * something FR-G-12's admin screen reports on.
    */
-  purgeTag(tag: string): number {
+  purgeTag(tag: string, opts: { keepAssetPublish?: boolean } = {}): number {
+    // AFRICA-PERF-2.3: see asset-publish-tags.ts.
+    if (!opts.keepAssetPublish && ASSET_OWNER_TAGS.includes(tag)) this.purgeTag(ASSET_PUBLISH_TAG);
     const keys = this.tagIndex.get(tag);
     if (!keys) return 0;
     let purged = 0;

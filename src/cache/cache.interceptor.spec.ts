@@ -1,0 +1,74 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { CallHandler, ExecutionContext } from '@nestjs/common';
+import type { Reflector } from '@nestjs/core';
+import { Subject, firstValueFrom, lastValueFrom, throwError, type Observable } from 'rxjs';
+import { CacheInterceptor } from './cache.interceptor.js';
+import { CacheService } from './cache.service.js';
+import { ASSET_PUBLISH_TAG } from './asset-publish-tags.js';
+import type { Env } from '../config/env.js';
+
+const env = { CACHE_TTL_SECONDS: 60, CACHE_MAX_ENTRIES: 100 } as Env;
+
+function request(path = '/api/v1/home') {
+  const headers: Record<string, string> = {};
+  const res = { setHeader: (k: string, v: string) => (headers[k] = v) };
+  const req = { method: 'GET', path, query: {} };
+  const ctx = { getHandler: () => null, switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }) } as unknown as ExecutionContext;
+  return { ctx, headers };
+}
+
+function setup() {
+  const cache = new CacheService(env);
+  const reflector = { get: () => undefined } as unknown as Reflector;
+  return { cache, interceptor: new CacheInterceptor(cache, reflector, env) };
+}
+
+describe('CacheInterceptor single-flight (AFRICA-PERF-2.3)', () => {
+  it('runs the handler once for concurrent requests on one key; each response gets its own headers', async () => {
+    const { interceptor, cache } = setup();
+    const source = new Subject<unknown>();
+    const handle = vi.fn((): Observable<unknown> => source);
+    const a = request();
+    const b = request();
+    const pa = firstValueFrom(interceptor.intercept(a.ctx, { handle } as CallHandler));
+    const pb = firstValueFrom(interceptor.intercept(b.ctx, { handle } as CallHandler));
+    source.next({ ok: 1 });
+    source.complete();
+    await expect(pa).resolves.toEqual({ ok: 1 });
+    await expect(pb).resolves.toEqual({ ok: 1 });
+    expect(handle).toHaveBeenCalledOnce();
+    expect(a.headers['Cache-Control']).toContain('public');
+    expect(b.headers['Cache-Control']).toContain('public');
+    expect(cache.get('GET:/api/v1/home:')).toEqual({ ok: 1 });
+  });
+
+  it('shares an error with the waiters, caches nothing, and lets the next request retry', async () => {
+    const { interceptor, cache } = setup();
+    const failing = vi.fn(() => throwError(() => new Error('db down')));
+    const r1 = lastValueFrom(interceptor.intercept(request().ctx, { handle: failing } as CallHandler));
+    await expect(r1).rejects.toThrow('db down');
+    expect(cache.get('GET:/api/v1/home:')).toBeUndefined();
+
+    const ok = vi.fn((): Observable<unknown> => new Subject<unknown>());
+    const subject = new Subject<unknown>();
+    ok.mockReturnValue(subject);
+    const r2 = firstValueFrom(interceptor.intercept(request().ctx, { handle: ok } as CallHandler));
+    subject.next('fresh');
+    subject.complete();
+    await expect(r2).resolves.toBe('fresh');
+    expect(ok).toHaveBeenCalledOnce();
+  });
+});
+
+describe('asset publish memo tag (AFRICA-PERF-2.3)', () => {
+  it('is dropped by an owner-tag purge unless the write says it cannot change visibility', () => {
+    const cache = new CacheService(env);
+    cache.setMemo('asset-public:1', true, [ASSET_PUBLISH_TAG]);
+    cache.purgeTag('home', { keepAssetPublish: true });
+    expect(cache.getMemo('asset-public:1')).toBe(true);
+    cache.purgeTag('languages');
+    expect(cache.getMemo('asset-public:1')).toBe(true);
+    cache.purgeTag('home');
+    expect(cache.getMemo('asset-public:1')).toBeUndefined();
+  });
+});
