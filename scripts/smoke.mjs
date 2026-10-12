@@ -210,7 +210,7 @@ test('I-1: the meeting_attachments bypass controller enforces the same gate', as
 });
 
 test('H4: an image over the pixel budget is refused with a typed 422, not a crash', async () => {
-  // 12000x12000 = 144 MP, well over image-pipeline.ts's 50 MP
+  // 12000x12000 = 144 MP, well over image-pipeline.ts's 24 MP
   // limitInputPixels, but a tiny file — the process must reject this fast
   // and stay alive, not decode ~1.7 GB of RGBA and OOM.
   const buffer = await hugePng(12000, 12000);
@@ -230,9 +230,9 @@ test('H4: an image over the pixel budget is refused with a typed 422, not a cras
 });
 
 test('H4: an image within the pixel budget but exceeding the SMALLINT dimension column is also a typed 422', async () => {
-  // 70000x700 = 49 MP (under the pixel budget) but 70000px wide — over
+  // 70000x300 = 21 MP (under the 24 MP pixel budget) but 70000px wide — over
   // media_assets.width_px's SMALLINT UNSIGNED range (max 65535).
-  const buffer = await hugePng(70000, 700);
+  const buffer = await hugePng(70000, 300);
   const form = new FormData();
   form.append('file', new Blob([buffer], { type: 'image/png' }), `thin-${Date.now()}.png`);
   const res = await fetch(`${BASE}/admin/media`, {

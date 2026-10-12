@@ -1,5 +1,12 @@
 import sharp from 'sharp';
 
+// AFRICA-PERF-1.1: one libvips worker thread and no operation cache. On the
+// VPS the container's memory limit, not CPU, is what kills the process.
+// Set here rather than in main.ts so the seed tools (tools/lib/asset-writer.mjs)
+// get the same settings.
+sharp.concurrency(1);
+sharp.cache(false);
+
 /**
  * Shared WebP variant generation (13-backend-build-plan.md P7 step 6).
  * Framework-agnostic so both the real upload endpoint (P7) and the P3 seed
@@ -34,13 +41,15 @@ const VARIANT_SPECS: { label: VariantLabel; width: number }[] = [
  * old implementation allocated that four times in sequence (one
  * `sharp(original).metadata()` plus three fresh `sharp(original)` decodes,
  * one per variant) on the single pinned Node process (`ecosystem.config.cjs`
- * pins `instances: 1`). 50 MP is generous for any real photograph or cover
- * image while ruling out the pathological case; `MediaService.upload()`
- * catches sharp's own error when this is exceeded and turns it into a typed
- * 422 rather than a 500, so an editor scanning a poster at high DPI is told
- * to downscale instead of taking the process down.
+ * pins `instances: 1`). `MediaService.upload()` catches sharp's own error
+ * when this is exceeded and turns it into a typed 422 rather than a 500, so
+ * an editor scanning a poster at high DPI is told to downscale instead of
+ * taking the process down.
+ *
+ * AFRICA-PERF-1.1: lowered from 50 MP to 24 MP (6000 × 4000, a 24 MP camera).
+ * 50 MP decodes to ~200 MB per step, too close to the API container's 512 MB.
  */
-export const MAX_INPUT_PIXELS = 50_000_000;
+export const MAX_INPUT_PIXELS = 24_000_000;
 
 /**
  * 30-backend-finishing-prompt.md §2.6: `.clone()` on a `Buffer` input does
@@ -49,7 +58,7 @@ export const MAX_INPUT_PIXELS = 50_000_000;
  * decode of `original`. What `.clone()` actually shares is the *options*
  * object passed to the first `sharp(original, { limitInputPixels, pages: 1
  * })` call — `limitInputPixels` in particular, so every cloned pipeline
- * still enforces H4's 50 MP budget without repeating the option at each
+ * still enforces H4's pixel budget without repeating the option at each
  * call site.
  *
  * The real win, and it is a genuine one, is that the loop runs one variant
@@ -99,8 +108,10 @@ export async function generateWebpVariants(original: Buffer): Promise<ImagePipel
  * sharp with `.rotate()` bakes the orientation into the pixels, and sharp
  * writes no metadata unless asked to, so EXIF/XMP/ICC are all dropped.
  *
- * The container format is preserved (jpeg stays jpeg, …) because the stored
- * MIME type, extension and the public `/files` URL all key off it.
+ * The container format is preserved (jpeg stays jpeg, …) except for AVIF,
+ * which is stored as WebP: AVIF is the slowest and most memory-hungry
+ * encoder (AFRICA-PERF-1.1). The caller must use the returned `ext` and
+ * `mime` for the storage key and the row, since they key off the format.
  *
  * Known trade-offs of re-encoding: an already well-compressed PNG can come
  * out slightly larger, and an animated WebP/AVIF keeps only its first frame
@@ -110,17 +121,23 @@ export async function generateWebpVariants(original: Buffer): Promise<ImagePipel
  * sharp's "Input image exceeds pixel limit" for oversize input, same as
  * generateWebpVariants.
  */
-export async function sanitizeImageOriginal(original: Buffer, ext: string): Promise<Buffer> {
+export interface SanitizedImage {
+  buffer: Buffer;
+  ext: 'jpg' | 'png' | 'webp';
+  mime: 'image/jpeg' | 'image/png' | 'image/webp';
+}
+
+export async function sanitizeImageOriginal(original: Buffer, ext: string): Promise<SanitizedImage> {
   const img = sharp(original, { limitInputPixels: MAX_INPUT_PIXELS, pages: 1 }).rotate();
   switch (ext) {
     case 'jpg':
-      return img.jpeg({ quality: 90 }).toBuffer();
+      return { buffer: await img.jpeg({ quality: 90 }).toBuffer(), ext: 'jpg', mime: 'image/jpeg' };
     case 'png':
-      return img.png().toBuffer();
+      return { buffer: await img.png().toBuffer(), ext: 'png', mime: 'image/png' };
     case 'webp':
-      return img.webp({ quality: 90 }).toBuffer();
+      return { buffer: await img.webp({ quality: 90 }).toBuffer(), ext: 'webp', mime: 'image/webp' };
     case 'avif':
-      return img.avif({ quality: 60 }).toBuffer();
+      return { buffer: await img.webp({ quality: 82 }).toBuffer(), ext: 'webp', mime: 'image/webp' };
     default:
       throw new Error(`sanitizeImageOriginal: unsupported image type ${ext}`);
   }

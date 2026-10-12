@@ -7,7 +7,8 @@ import path from 'node:path';
 import { fileTypeFromBuffer } from 'file-type';
 import { MediaAsset, type MediaAssetKind } from '../database/entities/media-asset.entity.js';
 import { MediaVariant } from '../database/entities/media-variant.entity.js';
-import { generateWebpVariants, sanitizeImageOriginal } from './image-pipeline.js';
+import { MAX_INPUT_PIXELS, generateWebpVariants, sanitizeImageOriginal, type ImagePipelineResult, type SanitizedImage } from './image-pipeline.js';
+import { runImageJob } from './image-queue.js';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
@@ -49,7 +50,7 @@ const OWNER_QUERY_PARAMS = 14;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
-/** H4: media_assets.width_px/height_px are SMALLINT UNSIGNED — image-pipeline.ts's 50 MP budget still allows a degenerate thin image to exceed this in one dimension. */
+/** H4: media_assets.width_px/height_px are SMALLINT UNSIGNED — image-pipeline.ts's 24 MP budget still allows a degenerate thin image to exceed this in one dimension. */
 const MAX_DIMENSION_PX = 65535;
 
 const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
@@ -114,52 +115,45 @@ export class MediaService {
       return { asset: await this.rebuildIfMissing(existing, buffer, detected!.ext, altAr), wasExisting: true };
     }
 
-    const publicId = randomUUID();
-    const now = new Date();
-    const dir = `assets/${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
-    await mkdir(path.join(this.env.STORAGE_ROOT, dir), { recursive: true });
-
-    const ext = detected!.ext;
-    const storageKey = `${dir}/${publicId}.${ext}`;
-
     // What we store and serve as "the original". For images that is the
-    // re-encoded, EXIF-free, upright copy (sanitizeImageOriginal); the
-    // checksum above stays on the raw upload so re-uploading the same file
-    // still dedups. H4: the pixel-limit error can surface here first.
+    // re-encoded, EXIF-free, upright copy (sanitizeImageOriginal), in the
+    // format it returns (AVIF becomes WebP); the checksum above stays on the
+    // raw upload so re-uploading the same file still dedups. AFRICA-PERF-1.1:
+    // all sharp work runs first, in the shared one-at-a-time queue, and
+    // nothing is written to disk until it has passed every check.
     let stored = buffer;
+    let ext = detected!.ext as string;
+    let mimeType = detected!.mime as string;
+    let pipelineResult: ImagePipelineResult | null = null;
     if (kind === 'image') {
       try {
-        stored = await sanitizeImageOriginal(buffer, ext);
+        const out = await this.processImage(buffer, ext);
+        stored = out.original.buffer;
+        ext = out.original.ext;
+        mimeType = out.original.mime;
+        pipelineResult = out.result;
       } catch (err) {
         this.rethrowPixelLimit(err);
         throw err;
       }
+      if (pipelineResult.width > MAX_DIMENSION_PX || pipelineResult.height > MAX_DIMENSION_PX) {
+        throw new ProblemException(422, ErrorCode.VALIDATION_FAILED, `Image dimensions exceed the ${MAX_DIMENSION_PX}px limit per side`);
+      }
     }
+
+    const publicId = randomUUID();
+    const now = new Date();
+    const dir = `assets/${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
+    await mkdir(path.join(this.env.STORAGE_ROOT, dir), { recursive: true });
+    const storageKey = `${dir}/${publicId}.${ext}`;
     await writeFile(path.join(this.env.STORAGE_ROOT, storageKey), stored);
 
     let widthPx: number | null = null;
     let heightPx: number | null = null;
     const variantRows: { label: 'thumb' | 'card' | 'full'; storageKey: string; widthPx: number; sizeBytes: number }[] = [];
 
-    if (kind === 'image') {
-      let pipelineResult: Awaited<ReturnType<typeof generateWebpVariants>>;
-      try {
-        pipelineResult = await generateWebpVariants(stored);
-      } catch (err) {
-        // The original was already written to disk above; clean it up so a
-        // rejected upload doesn't orphan it.
-        if (this.isPixelLimitError(err)) await this.deleteFile(storageKey);
-        this.rethrowPixelLimit(err);
-        throw err;
-      }
-
+    if (pipelineResult) {
       const { width, height, variants } = pipelineResult;
-
-      if (width > MAX_DIMENSION_PX || height > MAX_DIMENSION_PX) {
-        await this.deleteFile(storageKey);
-        throw new ProblemException(422, ErrorCode.VALIDATION_FAILED, `Image dimensions exceed the ${MAX_DIMENSION_PX}px limit per side`);
-      }
-
       widthPx = width || null;
       heightPx = height || null;
       for (const v of variants) {
@@ -173,7 +167,7 @@ export class MediaService {
       this.assetRepo.create({
         publicId,
         kind,
-        mimeType: detected!.mime,
+        mimeType,
         sizeBytes: stored.length,
         originalName,
         storageKey,
@@ -214,18 +208,26 @@ export class MediaService {
     if (!(await this.hasMissingFiles(existing))) return existing;
 
     this.logger.warn(`Rebuilding asset ${existing.id}: files were missing on disk`);
+    let replacedKey: string | null = null;
 
     if (existing.kind === 'pdf') {
       await this.writeFileAtomic(existing.storageKey, buffer);
     } else {
-      let stored: Buffer;
-      let pipelineResult: Awaited<ReturnType<typeof generateWebpVariants>>;
+      let original: SanitizedImage;
+      let pipelineResult: ImagePipelineResult;
       try {
-        stored = await sanitizeImageOriginal(buffer, ext);
-        pipelineResult = await generateWebpVariants(stored);
+        ({ original, result: pipelineResult } = await this.processImage(buffer, ext));
       } catch (err) {
         this.rethrowPixelLimit(err);
         throw err;
+      }
+      const stored = original.buffer;
+      // An AVIF asset from before AFRICA-PERF-1.1 comes back as WebP: move the
+      // row to a key and MIME type that match the bytes, keeping its publicId.
+      if (path.posix.extname(existing.storageKey) !== `.${original.ext}`) {
+        replacedKey = existing.storageKey;
+        existing.storageKey = existing.storageKey.replace(/\.[^./]+$/, `.${original.ext}`);
+        existing.mimeType = original.mime;
       }
       await this.writeFileAtomic(existing.storageKey, stored);
 
@@ -248,6 +250,8 @@ export class MediaService {
 
     if (!existing.altAr && altAr) existing.altAr = altAr;
     const saved = await this.assetRepo.save(existing);
+    // Only after the row points at the new key; usually already gone.
+    if (replacedKey) await this.deleteFile(replacedKey);
 
     this.cache.purgeTag(MEDIA_INTEGRITY_TAG);
     for (const tag of ASSET_PUBLIC_MEMO_TAGS) this.cache.purgeTag(tag);
@@ -278,9 +282,9 @@ export class MediaService {
       throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, `The preview exceeds the ${MAX_IMAGE_BYTES / (1024 * 1024)} MB limit`);
     }
 
-    let pipelineResult: Awaited<ReturnType<typeof generateWebpVariants>>;
+    let pipelineResult: ImagePipelineResult;
     try {
-      pipelineResult = await generateWebpVariants(buffer);
+      pipelineResult = await runImageJob(() => generateWebpVariants(buffer));
     } catch (err) {
       this.rethrowPixelLimit(err);
       throw err;
@@ -321,6 +325,14 @@ export class MediaService {
     return this.findById(id);
   }
 
+  /** Sanitize, then variants, as one queued job (AFRICA-PERF-1.1): the slot covers sharp work only. */
+  private processImage(buffer: Buffer, ext: string): Promise<{ original: SanitizedImage; result: ImagePipelineResult }> {
+    return runImageJob(async () => {
+      const original = await sanitizeImageOriginal(buffer, ext);
+      return { original, result: await generateWebpVariants(original.buffer) };
+    });
+  }
+
   private isPixelLimitError(err: unknown): boolean {
     return err instanceof Error && err.message === 'Input image exceeds pixel limit';
   }
@@ -336,7 +348,7 @@ export class MediaService {
     throw new ProblemException(
       422,
       ErrorCode.VALIDATION_FAILED,
-      'Image is too large to process (over the 50-megapixel limit) — please downscale it and try again.',
+      `Image is too large to process (over the ${MAX_INPUT_PIXELS / 1_000_000}-megapixel limit) — please downscale it and try again.`,
     );
   }
 
