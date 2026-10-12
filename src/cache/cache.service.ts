@@ -127,18 +127,22 @@ export class CacheService {
     this.tagKey(key, tags);
   }
 
-  /** Same read contract as `get()`, against the boolean memo store instead of the response cache — see the class comment. */
-  getMemo(key: string): boolean | undefined {
+  /**
+   * Same read contract as `get()`, against the memo store instead of the
+   * response cache — see the class comment. AFRICA-PERF-2.1: values are no
+   * longer only booleans; `/files` also memoises small asset/variant lookups.
+   */
+  getMemo<T = boolean>(key: string): T | undefined {
     const entry = this.memoCache.get(key);
-    return entry === undefined ? undefined : (entry.value as boolean);
+    return entry === undefined ? undefined : (entry.value as T);
   }
 
-  /** Same write contract as `set()`, against the boolean memo store instead of the response cache — see the class comment. */
-  setMemo(key: string, value: boolean, tags: string[] = []): void {
+  /** Same write contract as `set()`, against the memo store; `ttlMs` overrides CACHE_TTL_SECONDS for this entry. */
+  setMemo<T = boolean>(key: string, value: T, tags: string[] = [], ttlMs?: number): void {
     const existing = this.memoCache.peek(key);
     if (existing) this.untagKey(key, existing.tags);
 
-    this.memoCache.set(key, { value, tags });
+    this.memoCache.set(key, { value, tags }, ttlMs === undefined ? undefined : { ttl: ttlMs });
     this.tagKey(key, tags);
   }
 

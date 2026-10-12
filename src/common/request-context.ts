@@ -49,6 +49,12 @@ export interface RequestContext extends Request {
    * as normal; only the `cache.set()` after it is skipped.
    */
   skipCacheWrite?: boolean;
+  /**
+   * AFRICA-PERF-2.1: set by SessionGuard on a @LazySession() route that
+   * carries a session cookie. Resolves the session once (later calls reuse
+   * the answer), populating `user` as on any other route.
+   */
+  resolveSession?: () => Promise<boolean>;
 }
 
 const ADMIN_PREFIX = /^\/api\/v1\/admin(\/|$)/;
