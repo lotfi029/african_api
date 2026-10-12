@@ -6,6 +6,7 @@ import { Session } from '../../database/entities/session.entity.js';
 import { ENV } from '../../config/env.tokens.js';
 import type { Env } from '../../config/env.js';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
+import { LAZY_SESSION_KEY } from '../decorators/lazy-session.decorator.js';
 import { hashToken } from '../session-token.util.js';
 import { ProblemException } from '../../common/problem-details/problem.exception.js';
 import { ErrorCode } from '../../common/problem-details/error-codes.js';
@@ -56,7 +57,12 @@ export class SessionGuard implements CanActivate {
     const cookieValue = req.cookies?.[this.env.SESSION_COOKIE_NAME] as string | undefined;
 
     if (isPublic) {
-      if (cookieValue) {
+      const lazy = this.reflector.getAllAndOverride<boolean>(LAZY_SESSION_KEY, [context.getHandler(), context.getClass()]);
+      if (cookieValue && lazy) {
+        // AFRICA-PERF-2.1: the handler asks only when it needs to know.
+        let pending: Promise<boolean> | undefined;
+        req.resolveSession = () => (pending ??= this.resolveSession(req, cookieValue));
+      } else if (cookieValue) {
         // Never throws: a missing, expired, revoked or locked-account
         // session on a public route just means "treat this caller as
         // anonymous", not an error.

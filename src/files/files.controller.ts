@@ -2,16 +2,17 @@ import { Controller, Get, Inject, Logger, Param, Query, Req, Res } from '@nestjs
 import { ApiQuery } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { pipeline } from 'node:stream';
+import { open, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { MediaService } from '../media/media.service.js';
 import { Public } from '../auth/decorators/public.decorator.js';
+import { LazySession } from '../auth/decorators/lazy-session.decorator.js';
 import type { RequestContext } from '../common/request-context.js';
 import { readString } from '../common/query/list-params.js';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
-import { fileNotFound, logFileNotFound, type FileNotFoundDetails } from './file-not-found.js';
+import { fileNotFound, type FileNotFoundDetails } from './file-not-found.js';
 
 /**
  * Nothing is ever served from a public bucket URL (D-07): these two routes
@@ -36,6 +37,12 @@ import { fileNotFound, logFileNotFound, type FileNotFoundDetails } from './file-
  * `@Public()` routes (see its own comment) is what makes `req.user` still
  * available here without requiring a session for the common case (a
  * published asset, fetched anonymously).
+ *
+ * AFRICA-PERF-2.1: @LazySession() — the session is looked up only when the
+ * answer matters (an asset that is not publicly readable, or a PDF download
+ * that must not be counted for an editor), and the asset/variant rows come
+ * from MediaService's memo. A 20-thumbnail media grid went from 60-80 queries
+ * on the pool to a handful, so the admin's real API calls stop waiting behind it.
  */
 const EXTENSION_BY_MIME: Record<string, string> = {
   'application/pdf': 'pdf',
@@ -47,6 +54,7 @@ const EXTENSION_BY_MIME: Record<string, string> = {
 
 @Controller('files')
 @SkipThrottle()
+@LazySession()
 export class FilesController {
   private readonly logger = new Logger(FilesController.name);
 
@@ -76,7 +84,7 @@ export class FilesController {
     @Req() req: RequestContext,
     @Res() res: Response,
   ): Promise<void> {
-    const asset = await this.mediaService.findByPublicId(publicId);
+    const asset = await this.mediaService.findForServing(publicId);
     if (!asset) throw this.notFound(req, publicId, 'original', 'asset-missing');
 
     const isPrivate = await this.gatePublication(asset.id, req);
@@ -91,8 +99,9 @@ export class FilesController {
     // (editor/admin) read is not: the admin's "Create missing previews"
     // fetches every PDF through here to render page 1, and an editor
     // previewing a document is not a visitor either.
-    if (asset.kind === 'pdf' && !req.user) {
-      void this.mediaService.incrementDownloadCount(publicId);
+    if (asset.kind === 'pdf') {
+      await req.resolveSession?.();
+      if (!req.user) void this.mediaService.incrementDownloadCount(publicId);
     }
 
     // docs/41 §3.6: a PDF downloads by default; `?inline=1` (the post page's
@@ -144,13 +153,13 @@ export class FilesController {
     @Req() req: RequestContext,
     @Res() res: Response,
   ): Promise<void> {
-    const asset = await this.mediaService.findByPublicId(publicId);
+    const asset = await this.mediaService.findForServing(publicId);
     if (!asset) throw this.notFound(req, publicId, variant, 'asset-missing');
 
     const isPrivate = await this.gatePublication(asset.id, req);
     if (isPrivate === 'deny') throw this.notFound(req, publicId, variant, 'publication-denied');
 
-    const found = await this.mediaService.findVariant(asset.id, variant);
+    const found = await this.mediaService.findVariantForServing(asset.id, variant);
     if (!found) throw this.notFound(req, publicId, variant, 'variant-row-missing');
 
     // Doc 45 §B1: a PDF's variants are its preview, which an editor can
@@ -177,6 +186,7 @@ export class FilesController {
    */
   private async gatePublication(assetId: string, req: RequestContext): Promise<'allow-public' | 'allow-private' | 'deny'> {
     if (await this.mediaService.isPubliclyReadable(assetId)) return 'allow-public';
+    await req.resolveSession?.();
     if (req.user) return 'allow-private';
     return 'deny';
   }
@@ -197,9 +207,15 @@ export class FilesController {
     // instead, it goes through the global filter, which sends no-store.
     const fullPath = path.join(this.env.STORAGE_ROOT, storageKey);
     const missing = () => ({ ...(where ?? { requestId: undefined, publicId: '', variant: '' }), reason: 'file-missing' as const, storageKey });
+    // AFRICA-PERF-2.2: opened here, not just stat'ed, so the stream below
+    // reads from a handle that already exists — a file removed after this
+    // point can no longer fail mid-response.
+    let handle: FileHandle | undefined;
     try {
-      if (!(await stat(fullPath)).isFile()) throw new Error('not a file');
+      handle = await open(fullPath, 'r');
+      if (!(await handle.stat()).isFile()) throw new Error('not a file');
     } catch {
+      await handle?.close().catch(() => undefined);
       throw fileNotFound(this.logger, this.env.NODE_ENV, missing());
     }
 
@@ -224,18 +240,15 @@ export class FilesController {
       // for this response only.
       res.removeHeader('Content-Security-Policy');
     }
-    const stream = createReadStream(fullPath);
-    stream.on('error', () => {
-      // Removed between the stat above and the open: same rule, never cache the 404.
-      logFileNotFound(this.logger, this.env.NODE_ENV, missing());
-      if (!res.headersSent) {
-        res.removeHeader('Content-Type');
-        res.removeHeader('Content-Disposition');
-        res.setHeader('Cache-Control', 'no-store');
-        res.status(404);
-      }
-      res.end();
+    // AFRICA-PERF-2.2: pipeline(), not .pipe(): when the browser cancels (fast
+    // scrolling, a closed tab) .pipe() left the read stream and its file
+    // handle open; enough of those and the process hits EMFILE. pipeline()
+    // destroys both sides on either error, and the stream closes the handle.
+    pipeline(handle.createReadStream(), res, (err) => {
+      if (!err) return;
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ERR_STREAM_PREMATURE_CLOSE') return; // the client went away: normal
+      this.logger.warn(`file stream failed: ${code ?? err.message}`);
     });
-    stream.pipe(res);
   }
 }

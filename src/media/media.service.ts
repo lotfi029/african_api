@@ -41,6 +41,23 @@ export const ASSET_PUBLIC_MEMO_TAGS = ['home', 'news', 'governance', 'library', 
  */
 export const MEDIA_INTEGRITY_TAG = 'media-integrity';
 
+/**
+ * AFRICA-PERF-2.1: what `/files` needs to serve an asset, memoised in the
+ * shared CacheService (one instance across modules, unlike MediaService) under
+ * the tag `asset:<id>`. A public id never points at a different asset, so the
+ * only invalidations are the writes below that change these fields or the
+ * variant rows: rebuildIfMissing, setPdfPreview, setAltText and remove.
+ */
+export interface ServedAsset {
+  id: string;
+  publicId: string;
+  kind: MediaAssetKind;
+  storageKey: string;
+  mimeType: string;
+}
+const SERVE_MEMO_TTL_MS = 10 * 60 * 1000;
+const servingTag = (assetId: string) => `asset:${assetId}`;
+
 /** One `?` per asset-id reference in the two ownership queries below (library_items counts twice). */
 const OWNER_QUERY_PARAMS = 14;
 
@@ -250,6 +267,7 @@ export class MediaService {
 
     if (!existing.altAr && altAr) existing.altAr = altAr;
     const saved = await this.assetRepo.save(existing);
+    this.cache.purgeTag(servingTag(existing.id));
     // Only after the row points at the new key; usually already gone.
     if (replacedKey) await this.deleteFile(replacedKey);
 
@@ -319,6 +337,8 @@ export class MediaService {
       for (const r of rows) await this.deleteFile(r.storageKey);
       throw err;
     }
+    // Before the old files go, so a memoised key never outlives its file.
+    this.cache.purgeTag(servingTag(asset.id));
     for (const o of old) await this.deleteFile(o.storageKey);
 
     this.cache.purgeTag(MEDIA_INTEGRITY_TAG);
@@ -364,6 +384,30 @@ export class MediaService {
 
   async findVariant(assetId: string, label: string): Promise<MediaVariant | null> {
     return this.variantRepo.findOne({ where: { assetId, label: label as MediaVariant['label'] } });
+  }
+
+  /** `/files` only (AFRICA-PERF-2.1): findByPublicId through the memo. A miss is not memoised. */
+  async findForServing(publicId: string): Promise<ServedAsset | null> {
+    const key = `serve-asset:${publicId}`;
+    const hit = this.cache.getMemo<ServedAsset>(key);
+    if (hit) return hit;
+    const asset = await this.findByPublicId(publicId);
+    if (!asset) return null;
+    const served: ServedAsset = { id: asset.id, publicId: asset.publicId, kind: asset.kind, storageKey: asset.storageKey, mimeType: asset.mimeType };
+    this.cache.setMemo(key, served, [servingTag(asset.id)], SERVE_MEMO_TTL_MS);
+    return served;
+  }
+
+  /** `/files` only: a variant's storage key through the memo. A miss is not memoised. */
+  async findVariantForServing(assetId: string, label: string): Promise<{ storageKey: string } | null> {
+    const key = `serve-variant:${assetId}:${label}`;
+    const hit = this.cache.getMemo<{ storageKey: string }>(key);
+    if (hit) return hit;
+    const variant = await this.findVariant(assetId, label);
+    if (!variant) return null;
+    const served = { storageKey: variant.storageKey };
+    this.cache.setMemo(key, served, [servingTag(assetId)], SERVE_MEMO_TTL_MS);
+    return served;
   }
 
   /**
@@ -462,7 +506,9 @@ export class MediaService {
     const asset = await this.findById(id);
     asset.altAr = altAr;
     asset.altEn = altEn;
-    return this.assetRepo.save(asset);
+    const saved = await this.assetRepo.save(asset);
+    this.cache.purgeTag(servingTag(id));
+    return saved;
   }
 
   /**
@@ -531,6 +577,8 @@ export class MediaService {
     }
 
     this.cache.purgeTag(MEDIA_INTEGRITY_TAG);
+    // `id`, not `asset.id`: TypeORM's remove() clears the entity's id.
+    this.cache.purgeTag(servingTag(id));
     return asset;
   }
 
