@@ -28,6 +28,8 @@ const BaseBeneficiariesController = CrudController<BeneficiaryPost>({
   // `bodyAr` too: most excerpts are left empty and only derived when a page
   // is served, so a search over the stored excerpt alone would miss them.
   searchable: ['titleAr', 'titleEn', 'personNameAr', 'personNameEn', 'excerptAr', 'bodyAr'],
+  // Still searchable: the WHERE reads the column, only the SELECT drops it.
+  listOmit: ['bodyAr', 'bodyEn'],
   // `'beneficiaries'` is the tag the public routes are served under; `'home'`
   // because /home carries a teaser of the latest posts.
   extraPurgeTags: ['beneficiaries', 'home'],
