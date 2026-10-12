@@ -14,6 +14,7 @@ import type { Env } from '../config/env.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
 import { ErrorCode } from '../common/problem-details/error-codes.js';
 import { CacheService } from '../cache/cache.service.js';
+import { ASSET_OWNER_TAGS, ASSET_PUBLISH_TAG } from '../cache/asset-publish-tags.js';
 
 /**
  * 30-backend-finishing-prompt.md §2.2: the tags `isPubliclyReadable`'s memo
@@ -30,7 +31,7 @@ import { CacheService } from '../cache/cache.service.js';
  * whichever owning row's publish state actually changed, one of its
  * collection's existing purge points invalidates this memo for free.
  */
-export const ASSET_PUBLIC_MEMO_TAGS = ['home', 'news', 'governance', 'library', 'beneficiaries', 'licensing', 'partners'];
+export const ASSET_PUBLIC_MEMO_TAGS = ASSET_OWNER_TAGS;
 
 /**
  * Doc 45 §B3: the storage integrity report's cache tag. Every write that
@@ -469,7 +470,8 @@ export class MediaService {
     if (memoised !== undefined) return memoised;
 
     const isPublic = await this.queryIsPubliclyReadable(assetId);
-    this.cache.setMemo(key, isPublic, ASSET_PUBLIC_MEMO_TAGS);
+    // AFRICA-PERF-2.3: under its own tag; purging any owner tag still drops it (cache.service.ts).
+    this.cache.setMemo(key, isPublic, [ASSET_PUBLISH_TAG]);
     return isPublic;
   }
 

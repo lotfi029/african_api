@@ -12,6 +12,7 @@ import { ErrorCode } from '../problem-details/error-codes.js';
 import type { RequestContext } from '../request-context.js';
 import { Roles } from '../../auth/decorators/roles.decorator.js';
 import type { UserRole } from '../../database/entities/user.entity.js';
+import { touchesAssetPublication } from '../../cache/asset-publish-tags.js';
 
 /**
  * Deliberately `any`: zod's own `ZodType`/`ZodSchema` type defaults its
@@ -355,7 +356,7 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
           await manager.update(opts.entity, { id: item.id } as object, { sortOrder: item.sortOrder } as object);
         }
       });
-      this.purge();
+      this.purge({ keepAssetPublish: true }); // order only: no asset changes visibility
       req.auditContext = {
         action: 'update',
         entityType: this.entityType,
@@ -382,7 +383,7 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
         }
       }
       const saved = await this.saveWithRedirect(entity, before as E);
-      this.purge();
+      this.purge({ keepAssetPublish: !touchesAssetPublication(fields) });
       req.auditContext = {
         action: 'update',
         entityType: this.entityType,
@@ -445,10 +446,11 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
       return entity;
     }
 
-    protected purge(): void {
-      this.cache.purgeTag(this.entityType);
+    /** `keepAssetPublish`: this write cannot change which media assets are public (AFRICA-PERF-2.3). */
+    protected purge(purgeOpts: { keepAssetPublish?: boolean } = {}): void {
+      this.cache.purgeTag(this.entityType, purgeOpts);
       for (const tag of opts.extraPurgeTags ?? []) {
-        this.cache.purgeTag(tag);
+        this.cache.purgeTag(tag, purgeOpts);
       }
     }
 

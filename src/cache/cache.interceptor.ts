@@ -2,7 +2,7 @@ import { CallHandler, ExecutionContext, Inject, Injectable, NestInterceptor } fr
 import { Reflector } from '@nestjs/core';
 import type { Response } from 'express';
 import { type Observable, of } from 'rxjs';
-import { tap } from 'rxjs/operators';
+import { finalize, shareReplay, tap } from 'rxjs/operators';
 import type { RequestContext } from '../common/request-context.js';
 import { CACHE_TAGS_KEY } from './cache-tags.decorator.js';
 import { CACHE_KEY_PARAMS_KEY } from './cache-key-params.decorator.js';
@@ -56,6 +56,15 @@ function cacheKeyParams(reflector: Reflector, context: ExecutionContext): string
  */
 @Injectable()
 export class CacheInterceptor implements NestInterceptor {
+  /**
+   * AFRICA-PERF-2.3: one handler run per key at a time. A save purges `home`;
+   * ten visitors arriving before it is re-cached used to run /home's 17 queries
+   * ten times over. Followers share the leader's result, exactly as a cache hit
+   * would; an error reaches every waiter, and the entry is gone by then so the
+   * next request tries again (errors are never cached).
+   */
+  private readonly inflight = new Map<string, Observable<unknown>>();
+
   constructor(
     private readonly cache: CacheService,
     private readonly reflector: Reflector,
@@ -113,23 +122,30 @@ export class CacheInterceptor implements NestInterceptor {
       return of(cached);
     }
 
-    const tags = this.reflector.get<string[]>(CACHE_TAGS_KEY, context.getHandler()) ?? [];
-    return next.handle().pipe(
-      tap((data) => {
-        setCacheHeaders();
-        // 30-backend-finishing-prompt.md §2.3: a handler sets this when the
-        // *particular* response isn't worth caching even though the route
-        // is — an empty `beyondMaxOffset` page (one anonymous request per
-        // absurd page number would otherwise mint one entry each), or a
-        // `/library/:type?q=` search (a distinct term is a miss every
-        // time regardless, so caching it buys no hits and only spends
-        // eviction budget). `q` stays in the key above either way, so a
-        // *read* can never serve one searcher's results back to another —
-        // this only stops the *write*.
-        if (req.skipCacheWrite) return;
-        this.cache.set(key, data, tags);
-      }),
-    );
+    let shared = this.inflight.get(key);
+    if (!shared) {
+      const tags = this.reflector.get<string[]>(CACHE_TAGS_KEY, context.getHandler()) ?? [];
+      shared = next.handle().pipe(
+        tap((data) => {
+          // 30-backend-finishing-prompt.md §2.3: a handler sets this when the
+          // *particular* response isn't worth caching even though the route
+          // is — an empty `beyondMaxOffset` page (one anonymous request per
+          // absurd page number would otherwise mint one entry each), or a
+          // `/library/:type?q=` search (a distinct term is a miss every
+          // time regardless, so caching it buys no hits and only spends
+          // eviction budget). `q` stays in the key above either way, so a
+          // *read* can never serve one searcher's results back to another —
+          // this only stops the *write*. (`req` is the leader's: only it ran the handler.)
+          if (req.skipCacheWrite) return;
+          this.cache.set(key, data, tags);
+        }),
+        finalize(() => this.inflight.delete(key)),
+        shareReplay({ bufferSize: 1, refCount: false }),
+      );
+      this.inflight.set(key, shared);
+    }
+    // Headers belong to each response, so every waiter sets its own.
+    return shared.pipe(tap(() => setCacheHeaders()));
   }
 
   /**
