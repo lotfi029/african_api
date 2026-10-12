@@ -69,21 +69,24 @@ export class OverviewController {
    * time the app boots; nothing here needs updating to match it.
    */
   private async collectionCounts(): Promise<CollectionCount[]> {
-    const results: CollectionCount[] = [];
+    // AFRICA-PERF-2.4: one UNION ALL round trip instead of 13 queries awaited
+    // one after another. Table/column names come from TypeORM's own metadata,
+    // never from request input, so interpolating them is safe — there is no
+    // parameter placeholder for an identifier.
+    const selects: string[] = [];
     for (const meta of this.dataSource.entityMetadatas) {
       const column = meta.columns.find((c) => c.propertyName === 'isPublished');
       if (!column) continue;
-
-      // Table/column names come from TypeORM's own metadata, never from
-      // request input, so interpolating them is safe — there is no
-      // parameter placeholder for an identifier.
-      const [row] = await this.dataSource.query<{ total: string; published: string | null }[]>(
-        `SELECT COUNT(*) AS total, SUM(CASE WHEN \`${column.databaseName}\` = 1 THEN 1 ELSE 0 END) AS published FROM \`${meta.tableName}\``,
+      selects.push(
+        `SELECT '${meta.tableName}' AS collection, COUNT(*) AS total, SUM(CASE WHEN \`${column.databaseName}\` = 1 THEN 1 ELSE 0 END) AS published FROM \`${meta.tableName}\``,
       );
-      // I-5/7.6 precedent: dataSource.query returns COUNT/SUM as strings, not numbers.
-      results.push({ collection: meta.tableName, total: Number(row.total), published: Number(row.published ?? 0) });
     }
-    return results.sort((a, b) => a.collection.localeCompare(b.collection));
+    if (selects.length === 0) return [];
+    const rows = await this.dataSource.query<{ collection: string; total: string; published: string | null }[]>(selects.join(' UNION ALL '));
+    // I-5/7.6 precedent: dataSource.query returns COUNT/SUM as strings, not numbers.
+    return rows
+      .map((r) => ({ collection: String(r.collection), total: Number(r.total), published: Number(r.published ?? 0) }))
+      .sort((a, b) => a.collection.localeCompare(b.collection));
   }
 
   private async recentActivity(): Promise<Partial<AuditLog>[]> {

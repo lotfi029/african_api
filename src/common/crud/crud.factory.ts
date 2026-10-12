@@ -28,6 +28,9 @@ import { touchesAssetPublication } from '../../cache/asset-publish-tags.js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyZodSchema = any;
 
+/** AFRICA-PERF-2.5: rows per reorder UPDATE (bounded placeholder count). */
+const REORDER_CHUNK = 500;
+
 // B3-2: was `pageSize` — every public list endpoint already uses
 // `{data, total, page, limit}` (KNOWN-ISSUES.md #6); standardising the
 // admin kernel onto the same shape now, before Session B (the admin
@@ -351,9 +354,18 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
     }
 
     async reorder(@Body() dto: ReorderDto, @Req() req: RequestContext): Promise<{ reordered: number }> {
+      // AFRICA-PERF-2.5: one UPDATE ... CASE per 500 items instead of one
+      // UPDATE per item (200 members were 200 round trips with row locks
+      // held). Table and column come from entity metadata, never the request.
+      const table = this.repo.metadata.tableName;
+      const column = this.repo.metadata.findColumnWithPropertyName('sortOrder')?.databaseName ?? 'sort_order';
       await this.dataSource.transaction(async (manager) => {
-        for (const item of dto) {
-          await manager.update(opts.entity, { id: item.id } as object, { sortOrder: item.sortOrder } as object);
+        for (let i = 0; i < dto.length; i += REORDER_CHUNK) {
+          const part = dto.slice(i, i + REORDER_CHUNK);
+          await manager.query(
+            `UPDATE \`${table}\` SET \`${column}\` = CASE id ${part.map(() => 'WHEN ? THEN ?').join(' ')} END WHERE id IN (${part.map(() => '?').join(',')})`,
+            [...part.flatMap((item) => [item.id, item.sortOrder]), ...part.map((item) => item.id)],
+          );
         }
       });
       this.purge({ keepAssetPublish: true }); // order only: no asset changes visibility
