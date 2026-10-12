@@ -48,7 +48,7 @@ const OWNER_QUERY_PARAMS = 14;
 // (main.ts / multer limits); these are the real per-kind limits checked
 // here, after magic-byte detection.
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_PDF_BYTES = 10 * 1024 * 1024;
+export const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
 /** H4: media_assets.width_px/height_px are SMALLINT UNSIGNED — image-pipeline.ts's 50 MP budget still allows a degenerate thin image to exceed this in one dimension. */
 const MAX_DIMENSION_PX = 65535;

@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Res
 import { ApiCookieAuth, ApiExtraModels, ApiQuery } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
-import { ASSET_PUBLIC_MEMO_TAGS, MAX_IMAGE_BYTES, MediaService } from './media.service.js';
+import { ASSET_PUBLIC_MEMO_TAGS, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MediaService } from './media.service.js';
 import { MediaIntegrityService, type IntegrityReport } from './media-integrity.service.js';
 import { SetAltTextDto } from './dto/set-alt-text.dto.js';
 import { PublicMediaAssetSchema } from './public-media-asset.js';
@@ -14,9 +14,11 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
 import { ErrorCode } from '../common/problem-details/error-codes.js';
 
-// 20 MB outer guard (P7 step 1); MediaService enforces the real per-kind
-// caps (images 5 MB, PDFs 10 MB) after magic-byte detection.
-const MULTIPART_BODY_LIMIT = 20 * 1024 * 1024;
+// Outer guard (P7 step 1); MediaService enforces the real per-kind caps
+// (images 5 MB, PDFs 10 MB) after magic-byte detection. AFRICA-PERF-2.7: was
+// 20 MB, so up to twice the largest allowed file sat in memory before being
+// refused. Multer's 413 already reads «… PDF up to 10 MB» in the admin.
+const MULTIPART_BODY_LIMIT = MAX_PDF_BYTES;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
