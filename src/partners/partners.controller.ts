@@ -40,6 +40,7 @@ const BasePartnersController = CrudController<Partner>({
   publishable: true,
   sortable: true,
   searchable: ['nameAr', 'nameEn', 'slug'],
+  listOmit: ['bodyAr', 'bodyEn'],
   // AFRICA-FIX 1.2b: the admin screen asks for limit=200.
   maxPageSize: 200,
   // 'partners': the public partners routes (partners-public.controller.ts).

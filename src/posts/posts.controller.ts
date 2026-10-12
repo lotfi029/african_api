@@ -24,6 +24,7 @@ const BasePostsController = CrudController<Post>({
   // No sort_order column (12-database.md) — the feed orders by published_on.
   publishable: true,
   searchable: ['titleAr', 'titleEn', 'excerptAr', 'excerptEn'],
+  listOmit: ['bodyAr', 'bodyEn'],
   extraPurgeTags: ['home', 'news'],
   label: (p) => p.titleAr,
   // I-7: matches news.controller.ts's public `GET news/:slug`.

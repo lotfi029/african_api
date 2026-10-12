@@ -14,6 +14,7 @@ const BaseMeetingsController = CrudController<Meeting>({
   // No sort_order column (12-database.md §3.6) — the list orders by held_on.
   publishable: true,
   searchable: ['titleAr', 'titleEn', 'summaryAr', 'summaryEn'],
+  listOmit: ['resolutionsAr', 'resolutionsEn'],
   extraPurgeTags: ['governance', 'home'], // 4.2: this collection's counts are on /home now
   label: (m) => m.titleAr,
 });

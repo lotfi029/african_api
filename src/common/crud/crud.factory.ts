@@ -182,6 +182,14 @@ export interface CrudFactoryOptions<E extends { id: string }> {
   redirectFrom?: (e: E) => string | null;
   searchable?: (keyof E & string)[];
   /**
+   * AFRICA-PERF-2.6: long text columns the admin *list* leaves out (up to 200
+   * rows of Markdown bodies per screen). `GET :id` still returns everything,
+   * and the admin opens its editor on that full row; it also never PATCHes a
+   * field its draft lacks, so a list row can't erase these. Only for columns
+   * no admin table reads from list rows.
+   */
+  listOmit?: (keyof E & string)[];
+  /**
    * Extra cache tags to purge on every write, beyond the collection's own
    * (P9): a collection that feeds `GET /home` or another composite read —
    * stats, about_items, partners, channels, languages, posts, products,
@@ -277,6 +285,10 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
       const { page, limit, offset, beyondMaxOffset } = readPageLimit(query, { defaultLimit: DEFAULT_PAGE_SIZE, maxLimit: opts.maxPageSize ?? MAX_PAGE_SIZE });
 
       const qb = this.repo.createQueryBuilder('e');
+      if (opts.listOmit?.length) {
+        const omit = new Set<string>(opts.listOmit);
+        qb.select(this.repo.metadata.columns.filter((c) => !omit.has(c.propertyName)).map((c) => `e.${c.propertyName}`));
+      }
 
       // H2: readString guards every one of these — a repeated key
       // (`?q=a&q=b`, `?published=a&published=b`) used to reach
