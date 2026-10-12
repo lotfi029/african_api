@@ -275,6 +275,18 @@ below the container limit (about 60%):
 Rollback: remove the line and run `docker compose up -d api` again. Raise the value only if
 `heapUsedMb` stays close to `heapLimitMb` in normal use, and keep it under the container limit.
 
+### 4.6 Background jobs and uptime checks
+
+- The nightly maintenance (3 AM: expired sessions, spent tokens, old mail log and messages, the
+  library link check) logs `maintenance run started` / `maintenance run finished in N s`. If the
+  API was down at 3 AM, it catches up 2 minutes after the next start; the last run is recorded in
+  `.maintenance-last-run` inside the assets volume (AFRICA-PERF-3.2).
+- The mail retry sweep (every 30 s) logs `mail sweep processed N` only when it had work.
+- `/health/ready` answers 503 within 2 s when the database does not respond, instead of hanging.
+- Uptime: point a free monitor (UptimeRobot, Better Stack) at `https://africadawah.org/health`
+  (the API, through the web proxy) and `https://africadawah.org/ar` (the SSR server), every 5 minutes,
+  alerting by email. The containers do not idle-stop on the VPS, so this is for outages, not warm-up.
+
 ## 5. Known limits
 
 - **Client IPs:** requests reach the API through two proxies (Caddy, then the web server), and

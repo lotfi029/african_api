@@ -21,7 +21,9 @@ export class HealthService {
 
   async checkDatabase(): Promise<boolean> {
     try {
-      await this.dataSource.query('SELECT 1');
+      // AFRICA-PERF-3.4: with the pool exhausted, an unbounded SELECT 1 made
+      // /health/ready hang instead of reporting the database down (503).
+      await withTimeout(this.dataSource.query('SELECT 1'), SCHEMA_QUERY_TIMEOUT_MS);
       return true;
     } catch {
       return false;

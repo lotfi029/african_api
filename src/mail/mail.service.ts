@@ -223,6 +223,11 @@ export class MailService implements MailServiceInterface {
       for (const row of due) {
         await this.attemptDelivery(row.id);
       }
+      // AFRICA-PERF-3.2: only when there was work — every 30 s would be 2,880 lines a day.
+      if (due.length > 0) this.logger.log(`mail sweep processed ${due.length}`);
+    } catch (err) {
+      // A timer callback must never reject unhandled (a DB blip in find() used to).
+      this.logger.error(`mail sweep failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       this.sweeping = false;
     }
