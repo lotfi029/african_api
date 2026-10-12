@@ -69,6 +69,8 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
 
   DATABASE_URL: databaseUrl,
+  // AFRICA-PERF-1.4: keep it below the server's max_user_connections (or max_connections).
+  DB_POOL_SIZE: z.coerce.number().int().min(2).max(20).default(8),
 
   SESSION_COOKIE_NAME: z.string().min(1).default('ha_sid'),
   SESSION_IDLE_HOURS: z.coerce.number().positive().default(8),

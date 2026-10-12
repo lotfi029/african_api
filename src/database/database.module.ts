@@ -4,6 +4,7 @@ import { ENV } from '../config/env.tokens.js';
 import { ConfigModule } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { entities } from './entities/index.js';
+import { poolOptions } from './pool-options.js';
 
 /**
  * `synchronize` is off in every environment (D-02, hard rule) — the schema
@@ -48,6 +49,7 @@ import { entities } from './entities/index.js';
         autoLoadEntities: true,
         retryAttempts: 3,
         retryDelay: 2000,
+        ...poolOptions(env),
       }),
     }),
   ],
