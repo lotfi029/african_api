@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { LessThan, LessThanOrEqual, Repository } from 'typeorm';
@@ -10,6 +12,13 @@ import { LibraryItem } from '../database/entities/library-item.entity.js';
 import { resolveProvider } from '../library/providers/provider-resolver.js';
 import { CacheService } from '../cache/cache.service.js';
 import { declarePurger } from '../cache/cache-tag-registry.js';
+import { ENV } from '../config/env.tokens.js';
+import type { Env } from '../config/env.js';
+
+// AFRICA-PERF-3.2: boot-time catch-up for a missed nightly run.
+const RUN_RECORD_FILE = '.maintenance-last-run';
+const CATCH_UP_AFTER_MS = 24 * 60 * 60 * 1000;
+const CATCH_UP_DELAY_MS = 2 * 60 * 1000;
 
 const MAIL_LOG_RETENTION_DAYS = 90; // FR-E-11
 const CONTACT_MESSAGE_RETENTION_MONTHS = 24; // NFR-09
@@ -42,9 +51,10 @@ function sleep(ms: number): Promise<void> {
  * provider outage) never stops the others from running the same night.
  */
 @Injectable()
-export class MaintenanceService {
+export class MaintenanceService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(MaintenanceService.name);
   private running = false;
+  private catchUp: NodeJS.Timeout | undefined;
 
   constructor(
     @InjectRepository(Session) private readonly sessionRepo: Repository<Session>,
@@ -53,6 +63,7 @@ export class MaintenanceService {
     @InjectRepository(ContactMessage) private readonly contactRepo: Repository<ContactMessage>,
     @InjectRepository(LibraryItem) private readonly libraryRepo: Repository<LibraryItem>,
     private readonly cache: CacheService,
+    @Inject(ENV) private readonly env: Env,
   ) {
     declarePurger('library');
   }
@@ -67,14 +78,63 @@ export class MaintenanceService {
       return;
     }
     this.running = true;
+    const started = Date.now();
+    this.logger.log('maintenance run started');
     try {
       await this.purgeExpiredSessions();
       await this.purgeSpentAuthTokens();
       await this.purgeOldMailLog();
       await this.purgeOldContactMessages();
       await this.checkLibraryLinks();
+      await this.recordRun();
+      this.logger.log(`maintenance run finished in ${Math.round((Date.now() - started) / 1000)} s`);
+    } catch (err) {
+      // AFRICA-PERF-3.2: the steps catch their own errors; this is the
+      // backstop so a scheduler callback can never reject unhandled.
+      this.logger.error(`maintenance run failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
     } finally {
       this.running = false;
+    }
+  }
+
+  /**
+   * AFRICA-PERF-3.2: the 3 AM run is skipped whenever the process isn't up at
+   * 3 AM (a redeploy, a restart). On boot, if the last recorded run is older
+   * than a day (or none is recorded), run once after two minutes, so the app
+   * is warm and serving first.
+   */
+  onApplicationBootstrap(): void {
+    void this.lastRun().then((at) => {
+      if (at && Date.now() - at.getTime() < CATCH_UP_AFTER_MS) return;
+      this.logger.log(`maintenance last ran ${at ? at.toISOString() : 'never (no record)'}; catching up in 2 min`);
+      this.catchUp = setTimeout(() => void this.runNightlyJob(), CATCH_UP_DELAY_MS);
+      this.catchUp.unref();
+    });
+  }
+
+  onModuleDestroy(): void {
+    clearTimeout(this.catchUp);
+  }
+
+  // A file, not a table: no migration for one timestamp. STORAGE_ROOT is the
+  // one persistent, writable place the app already has (a volume on the VPS).
+  private get runRecordPath(): string {
+    return path.join(this.env.STORAGE_ROOT, RUN_RECORD_FILE);
+  }
+
+  private async lastRun(): Promise<Date | null> {
+    try {
+      return (await stat(this.runRecordPath)).mtime;
+    } catch {
+      return null;
+    }
+  }
+
+  private async recordRun(): Promise<void> {
+    try {
+      await writeFile(this.runRecordPath, new Date().toISOString());
+    } catch (err) {
+      this.logger.warn(`could not record the maintenance run: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
