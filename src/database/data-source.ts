@@ -6,6 +6,7 @@ import mysql from 'mysql2/promise';
 import { DataSource } from 'typeorm';
 import { loadEnv } from '../config/env.js';
 import { entities } from './entities/index.js';
+import { poolOptions } from './pool-options.js';
 
 /**
  * Plain TypeORM DataSource for the CLI only — `schema:check` (P4) is the one
@@ -78,5 +79,6 @@ export const AppDataSource: Promise<DataSource> = detectType().then(
       charset: CHARSET,
       synchronize: false,
       entities,
+      ...poolOptions(env),
     }),
 );
