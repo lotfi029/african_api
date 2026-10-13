@@ -4,7 +4,8 @@ import { MediaAsset } from './media-asset.entity.js';
 import type { ProviderSourceType } from './library-item.entity.js';
 
 export type MapProvider = 'osm' | 'google';
-export type PartnersHomeStyle = 'logos' | 'cards';
+/** Migration 019 adds 'spotlight' (design C: one featured partner, rotating). */
+export type PartnersHomeStyle = 'logos' | 'cards' | 'spotlight';
 
 /** Singleton (CHECK id = 1) — the seed inserts the row; the service does UPDATE, never INSERT (trap 5). */
 @Entity('site_settings')
@@ -117,7 +118,7 @@ export class SiteSettings {
   partnersHomeLimit: number;
 
   /** Doc 51 §3.1: how the web draws /home's partners section. */
-  @Column({ name: 'partners_home_style', type: 'enum', enum: ['logos', 'cards'] as PartnersHomeStyle[], default: 'cards' })
+  @Column({ name: 'partners_home_style', type: 'enum', enum: ['logos', 'cards', 'spotlight'] as PartnersHomeStyle[], default: 'cards' })
   partnersHomeStyle: PartnersHomeStyle;
 
   /** Doc 51 §3.4: the partners page intro — Markdown, rendered on GET /partners. */

@@ -784,7 +784,7 @@ CREATE TABLE `site_settings` (
   `updated_by` bigint(20) unsigned DEFAULT NULL,
   `updated_at` datetime(3) NOT NULL DEFAULT current_timestamp(3) ON UPDATE current_timestamp(3),
   `partners_home_limit` tinyint(3) unsigned NOT NULL DEFAULT 8,
-  `partners_home_style` enum('logos','cards') NOT NULL DEFAULT 'cards',
+  `partners_home_style` enum('logos','cards','spotlight') NOT NULL DEFAULT 'cards',
   `partners_page_intro_ar` text DEFAULT NULL,
   `partners_page_intro_en` text DEFAULT NULL,
   PRIMARY KEY (`id`),
