@@ -2,7 +2,7 @@
 -- darafrica-production-fresh.sql
 --
 -- RESETS THE DATABASE: drops and recreates every application table at the
--- current schema (migrations 001-015), with configuration seed rows only and
+-- current schema (migrations 001-018), with configuration seed rows only and
 -- no content. Owner decision, 9 Oct 2026 - production data is not kept.
 -- Import through Hostinger's phpMyAdmin (database selected, Import tab).
 --
@@ -10,11 +10,12 @@
 --   languages, doc_categories (the 8 document pages), governance_bodies
 --   (board / assembly - no intro, no cover), site_settings (title, tagline,
 --   placement defaults - edit them in the dashboard), mail_settings,
---   mail_templates, redirects (old-site URLs), schema_migrations (001-017,
+--   mail_templates, redirects (old-site URLs), schema_migrations (001-018,
 --   no dev fixtures), typeorm_metadata.
 -- EMPTY: every content table - posts, library, documents, members,
 --   meetings, partners, licences, products, donations, about items, stats,
---   channels, beneficiary posts, media, messages, logs - and users/sessions.
+--   channels, beneficiary posts, org-chart positions, media, messages, logs -
+--   and users/sessions.
 --
 -- THE ADMIN is not in this file (no password hash in SQL). On the next app
 -- start, src/auth/bootstrap.service.ts creates BOOTSTRAP_ADMIN_EMAIL with
@@ -32,7 +33,7 @@
 --      sign in to the dashboard with the bootstrap admin.
 --
 -- VERIFY (after step 2):
---   SELECT COUNT(*) FROM schema_migrations;   -- 16
+--   SELECT COUNT(*) FROM schema_migrations;   -- 17
 --   SELECT COUNT(*) FROM users;               -- 0 (1 after step 3)
 --   SELECT COUNT(*) FROM posts;               -- 0
 --
@@ -181,6 +182,7 @@ DROP TABLE IF EXISTS `body_members`;
 CREATE TABLE `body_members` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `body_id` bigint(20) unsigned NOT NULL,
+  `org_position_id` bigint(20) unsigned DEFAULT NULL,
   `name_ar` varchar(191) NOT NULL,
   `name_en` varchar(191) DEFAULT NULL,
   `role_ar` varchar(120) NOT NULL,
@@ -200,7 +202,9 @@ CREATE TABLE `body_members` (
   PRIMARY KEY (`id`),
   KEY `ix_members_body` (`body_id`,`is_published`,`sort_order`),
   KEY `fk_members_photo` (`photo_asset_id`),
+  KEY `ix_members_org_position` (`org_position_id`),
   CONSTRAINT `fk_members_body` FOREIGN KEY (`body_id`) REFERENCES `governance_bodies` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_members_org_position` FOREIGN KEY (`org_position_id`) REFERENCES `org_positions` (`id`),
   CONSTRAINT `fk_members_photo` FOREIGN KEY (`photo_asset_id`) REFERENCES `media_assets` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -602,6 +606,25 @@ CREATE TABLE `meetings` (
   CONSTRAINT `ck_meeting_quorum` CHECK (`attendees_count` <= `total_members` or `total_members` = 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `org_positions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `org_positions` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `name_ar` varchar(190) NOT NULL,
+  `name_en` varchar(190) DEFAULT NULL,
+  `parent_id` bigint(20) unsigned DEFAULT NULL,
+  `tone` enum('auto','neutral','sky','green','brand') NOT NULL DEFAULT 'auto',
+  `show_holders` tinyint(1) NOT NULL DEFAULT 1,
+  `is_published` tinyint(1) NOT NULL DEFAULT 1,
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  `created_at` datetime(3) NOT NULL DEFAULT current_timestamp(3),
+  `updated_at` datetime(3) NOT NULL DEFAULT current_timestamp(3) ON UPDATE current_timestamp(3),
+  PRIMARY KEY (`id`),
+  KEY `ix_org_positions_tree` (`parent_id`,`sort_order`),
+  CONSTRAINT `fk_org_positions_parent` FOREIGN KEY (`parent_id`) REFERENCES `org_positions` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `partners`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -937,7 +960,7 @@ INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('012_channel_i
 INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('013_user_create.sql','2026-10-09 21:53:47.909');
 INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('014_assembly_and_doc_pages.sql','2026-10-09 21:53:47.918');
 INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('015_partner_pages.sql','2026-10-09 21:53:47.940');
-INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('016_hero_video_cover.sql','2026-10-10 15:00:00.000'),('017_media_created.sql','2026-10-12 23:00:00.000');
+INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('016_hero_video_cover.sql','2026-10-10 15:00:00.000'),('017_media_created.sql','2026-10-12 23:00:00.000'),('018_org_chart.sql','2026-10-13 09:00:00.000');
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;

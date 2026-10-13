@@ -1,10 +1,12 @@
 import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import { GovernanceBody } from './governance-body.entity.js';
 import { MediaAsset } from './media-asset.entity.js';
+import { OrgPosition } from './org-position.entity.js';
 
 /** أعضاء الجمعية العمومية / مجلس الإدارة */
 @Entity('body_members')
 @Index('ix_members_body', ['bodyId', 'isPublished', 'sortOrder'])
+@Index('ix_members_org_position', ['orgPositionId'])
 export class BodyMember {
   @PrimaryGeneratedColumn({ type: 'bigint', unsigned: true })
   id: string;
@@ -15,6 +17,14 @@ export class BodyMember {
   @ManyToOne(() => GovernanceBody, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'body_id', foreignKeyConstraintName: 'fk_members_body' })
   body?: GovernanceBody;
+
+  /** 018: the org-chart position this member holds, if any. */
+  @Column({ name: 'org_position_id', type: 'bigint', unsigned: true, nullable: true })
+  orgPositionId: string | null;
+
+  @ManyToOne(() => OrgPosition, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'org_position_id', foreignKeyConstraintName: 'fk_members_org_position' })
+  orgPosition?: OrgPosition | null;
 
   @Column({ name: 'name_ar', type: 'varchar', length: 191 })
   nameAr: string;

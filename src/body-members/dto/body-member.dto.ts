@@ -14,6 +14,12 @@ export const createBodyMemberSchema = z
     roleAr: z.string().trim().min(1).max(120),
     roleEn: z.string().max(120).nullable().optional(),
     photoAssetId: z.string().nullable().optional(),
+    /** 018: the org-chart position this member holds (admin/org-positions id), or null. */
+    orgPositionId: z
+      .string()
+      .regex(/^\d+$/)
+      .nullable()
+      .optional(),
     termFromYear: z
       .string()
       .regex(/^\d{4}$/)

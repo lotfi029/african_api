@@ -3161,6 +3161,33 @@
       }
     },
     "/admin/members": {
+      "post": {
+        "operationId": "BodyMembersController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBodyMemberDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BodyMembers"
+        ]
+      },
       "get": {
         "operationId": "BodyMembersController_list",
         "parameters": [
@@ -3210,62 +3237,9 @@
         "tags": [
           "BodyMembers"
         ]
-      },
-      "post": {
-        "operationId": "BodyMembersController_create",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/admin_membersCreateDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "cookie": []
-          }
-        ],
-        "tags": [
-          "BodyMembers"
-        ]
       }
     },
     "/admin/members/{id}": {
-      "get": {
-        "operationId": "BodyMembersController_get",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "cookie": []
-          }
-        ],
-        "tags": [
-          "BodyMembers"
-        ]
-      },
       "patch": {
         "operationId": "BodyMembersController_update",
         "parameters": [
@@ -3283,11 +3257,37 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/admin_membersUpdateDto"
+                "$ref": "#/components/schemas/UpdateBodyMemberDto"
               }
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "BodyMembers"
+        ]
+      },
+      "get": {
+        "operationId": "BodyMembersController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -5987,6 +5987,256 @@
         ]
       }
     },
+    "/org-chart": {
+      "get": {
+        "operationId": "OrgChartController_chart",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "OrgChart"
+        ]
+      }
+    },
+    "/admin/org-positions": {
+      "post": {
+        "operationId": "AdminOrgPositionsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrgPositionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AdminOrgPositions"
+        ]
+      },
+      "get": {
+        "operationId": "AdminOrgPositionsController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "published",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AdminOrgPositions"
+        ]
+      }
+    },
+    "/admin/org-positions/{id}": {
+      "patch": {
+        "operationId": "AdminOrgPositionsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOrgPositionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AdminOrgPositions"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminOrgPositionsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AdminOrgPositions"
+        ]
+      },
+      "get": {
+        "operationId": "AdminOrgPositionsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AdminOrgPositions"
+        ]
+      }
+    },
+    "/admin/org-positions/reorder": {
+      "post": {
+        "operationId": "AdminOrgPositionsController_reorder",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/admin_org_positionsReorderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AdminOrgPositions"
+        ]
+      }
+    },
+    "/admin/org-positions/{id}/publish": {
+      "patch": {
+        "operationId": "AdminOrgPositionsController_publish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/admin_org_positionsPublishDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AdminOrgPositions"
+        ]
+      }
+    },
     "/contact": {
       "post": {
         "operationId": "ContactController_submit",
@@ -8152,7 +8402,7 @@
         },
         "additionalProperties": false
       },
-      "admin_membersCreateDto": {
+      "CreateBodyMemberDto": {
         "type": "object",
         "properties": {
           "bodyId": {
@@ -8181,6 +8431,11 @@
           },
           "photoAssetId": {
             "type": "string",
+            "nullable": true
+          },
+          "orgPositionId": {
+            "type": "string",
+            "pattern": "^\\d+$",
             "nullable": true
           },
           "termFromYear": {
@@ -8233,29 +8488,7 @@
         ],
         "additionalProperties": false
       },
-      "admin_membersReorderDto": {
-        "minItems": 1,
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string",
-              "minLength": 1
-            },
-            "sortOrder": {
-              "type": "integer",
-              "minimum": -9007199254740991,
-              "maximum": 9007199254740991
-            }
-          },
-          "required": [
-            "id",
-            "sortOrder"
-          ]
-        }
-      },
-      "admin_membersUpdateDto": {
+      "UpdateBodyMemberDto": {
         "type": "object",
         "properties": {
           "bodyId": {
@@ -8284,6 +8517,11 @@
           },
           "photoAssetId": {
             "type": "string",
+            "nullable": true
+          },
+          "orgPositionId": {
+            "type": "string",
+            "pattern": "^\\d+$",
             "nullable": true
           },
           "termFromYear": {
@@ -8330,6 +8568,28 @@
           }
         },
         "additionalProperties": false
+      },
+      "admin_membersReorderDto": {
+        "minItems": 1,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sortOrder": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "id",
+            "sortOrder"
+          ]
+        }
       },
       "admin_membersPublishDto": {
         "type": "object",
@@ -10420,6 +10680,124 @@
             "sortOrder"
           ]
         }
+      },
+      "CreateOrgPositionDto": {
+        "type": "object",
+        "properties": {
+          "nameAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 190
+          },
+          "nameEn": {
+            "type": "string",
+            "maxLength": 190,
+            "nullable": true
+          },
+          "parentId": {
+            "type": "string",
+            "pattern": "^\\d+$",
+            "nullable": true
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "neutral",
+              "sky",
+              "green",
+              "brand"
+            ]
+          },
+          "showHolders": {
+            "type": "boolean"
+          },
+          "isPublished": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "nameAr"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateOrgPositionDto": {
+        "type": "object",
+        "properties": {
+          "nameAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 190
+          },
+          "nameEn": {
+            "type": "string",
+            "maxLength": 190,
+            "nullable": true
+          },
+          "parentId": {
+            "type": "string",
+            "pattern": "^\\d+$",
+            "nullable": true
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "neutral",
+              "sky",
+              "green",
+              "brand"
+            ]
+          },
+          "showHolders": {
+            "type": "boolean"
+          },
+          "isPublished": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      },
+      "admin_org_positionsReorderDto": {
+        "minItems": 1,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sortOrder": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "id",
+            "sortOrder"
+          ]
+        }
+      },
+      "admin_org_positionsPublishDto": {
+        "type": "object",
+        "properties": {
+          "isPublished": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "ContactDto": {
         "type": "object",
