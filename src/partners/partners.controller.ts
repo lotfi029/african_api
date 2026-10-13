@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Body, Controller, HttpCode, Param, Patch, Post as HttpPost, Req } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { CrudController, assertAltTextReady } from '../common/crud/crud.factory.js';
+import { batchSortUpdate } from '../common/crud/batch-sort-update.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
 import { ErrorCode } from '../common/problem-details/error-codes.js';
 import { generateUniqueSlug, slugBase } from '../common/text/slugify.js';
@@ -129,11 +130,9 @@ export class PartnersController extends BasePartnersController {
     if (found !== dto.ids.length) {
       throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, 'Unknown partner id in ids');
     }
-    await this.dataSource.transaction(async (manager) => {
-      for (const [index, id] of dto.ids.entries()) {
-        await manager.update(Partner, { id }, { homeSortOrder: index });
-      }
-    });
+    await this.dataSource.transaction((manager) =>
+      batchSortUpdate(manager, Partner, 'homeSortOrder', dto.ids.map((id, index) => ({ id, sortOrder: index }))),
+    );
     this.purge();
     req.auditContext = {
       action: 'update',

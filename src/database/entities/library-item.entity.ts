@@ -123,8 +123,14 @@ export class LibraryItem {
   @Column({ name: 'checked_at', type: 'datetime', precision: 3, nullable: true })
   checkedAt: Date | null;
 
-  /** Arabic-normalised copy of the searchable fields */
-  @Column({ name: 'search_text', type: 'text', nullable: true })
+  /**
+   * Arabic-normalised copy of the searchable fields. Perf pass 2.2:
+   * `select: false` — only the FULLTEXT `MATCH()` in library-public reads
+   * it (in SQL), and no response ever carried it (public-library-item.ts
+   * drops it), so every list and detail query stops loading a TEXT column
+   * nobody uses. Writes still set it (library-items.controller.ts).
+   */
+  @Column({ name: 'search_text', type: 'text', nullable: true, select: false })
   searchText: string | null;
 
   @Column({ name: 'is_published', type: 'boolean', default: false })
