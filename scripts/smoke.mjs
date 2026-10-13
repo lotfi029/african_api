@@ -576,6 +576,47 @@ test('016: the hero video thumbnail — picked image is public on /home, refuses
   assert((after.settings.introCoverAsset?.publicId ?? null) !== asset.publicId || before.introCoverAssetId === asset.id, 'cleared thumbnail still on /home');
 });
 
+test('018: the org chart — a position tree with a member holder, tree rules, delete refused while used', async () => {
+  const bodies = (await api('GET', '/admin/bodies')).body.data ?? [];
+  const board = bodies.find((b) => b.slug === 'board') ?? bodies[0];
+  assert(board, 'no governance body to attach a member to');
+  const ids = [];
+  let memberId;
+  try {
+    const root = await api('POST', '/admin/org-positions', { body: { nameAr: 'هيكل تجريبي', nameEn: 'Smoke structure' } });
+    assert(root.status === 201, `creating a position failed: ${root.status} ${JSON.stringify(root.body)}`);
+    ids.push(root.body.id);
+    const child = await api('POST', '/admin/org-positions', { body: { nameAr: 'منصب تابع', parentId: root.body.id } });
+    assert(child.status === 201, `creating a child position failed: ${child.status}`);
+    ids.push(child.body.id);
+
+    const cycle = await api('PATCH', `/admin/org-positions/${root.body.id}`, { body: { parentId: child.body.id } });
+    assert(cycle.status === 400 && cycle.body.field === 'parentId' && cycle.body.reason === 'CYCLE', `a cycle must be 400 CYCLE on parentId: ${cycle.status} ${JSON.stringify(cycle.body)}`);
+    const self = await api('PATCH', `/admin/org-positions/${root.body.id}`, { body: { parentId: root.body.id } });
+    assert(self.status === 400 && self.body.reason === 'SELF_PARENT', `self-parent must be 400, got ${self.status}`);
+
+    const bad = await api('POST', '/admin/members', { body: { bodyId: board.id, nameAr: 'عضو', roleAr: 'عضو', orgPositionId: '999999999' } });
+    assert(bad.status === 400 && bad.body.field === 'orgPositionId', `a missing position must be 400 on orgPositionId, got ${bad.status}`);
+    const member = await api('POST', '/admin/members', {
+      body: { bodyId: board.id, nameAr: 'عضو تجريبي', nameEn: 'Smoke member', roleAr: 'عضو', orgPositionId: child.body.id },
+    });
+    assert(member.status === 201, `linking a member failed: ${member.status} ${JSON.stringify(member.body)}`);
+    memberId = member.body.id;
+
+    const chart = await fetch(`${BASE}/org-chart?lang=en`).then((r) => r.json());
+    const node = chart.data.find((n) => n.id === root.body.id);
+    assert(node?.name === 'Smoke structure' && node.tone === 'neutral', `GET /org-chart root: ${JSON.stringify(node)}`);
+    assert(node.children[0]?.holders[0]?.name === 'Smoke member' && node.children[0].tone === 'sky', `holder: ${JSON.stringify(node.children)}`);
+
+    const inUse = await api('DELETE', `/admin/org-positions/${child.body.id}`);
+    assert(inUse.status === 409 && inUse.body.code === 'RESOURCE_IN_USE', `deleting a held position must be 409, got ${inUse.status}`);
+    assert(inUse.body.usages?.some((u) => u.entity === 'body_members'), `usages: ${JSON.stringify(inUse.body.usages)}`);
+  } finally {
+    if (memberId) await api('DELETE', `/admin/members/${memberId}`);
+    for (const id of ids.reverse()) await api('DELETE', `/admin/org-positions/${id}`);
+  }
+});
+
 test('H5: /files/:publicId is gated on the owning row\'s publish state', async () => {
   // A fresh, unpublished item this case owns (finding D in 29-backend-
   // fix-prompt.md's plan: the dev fixtures already contain 40 orphaned
