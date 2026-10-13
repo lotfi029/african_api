@@ -1,9 +1,10 @@
-import { Controller } from '@nestjs/common';
+import { Body, Controller, Param, Patch, Post as HttpPost, Req } from '@nestjs/common';
 import { CrudController } from '../common/crud/crud.factory.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
 import { ErrorCode } from '../common/problem-details/error-codes.js';
 import { BodyMember } from '../database/entities/body-member.entity.js';
-import { createBodyMemberSchema, updateBodyMemberSchema } from './dto/body-member.dto.js';
+import type { RequestContext } from '../common/request-context.js';
+import { CreateBodyMemberDto, UpdateBodyMemberDto, createBodyMemberSchema, updateBodyMemberSchema } from './dto/body-member.dto.js';
 
 /**
  * Doc 49 §3.2: a published member needs a name and a job title. The DTO
@@ -34,7 +35,9 @@ export class BodyMembersController extends CrudController<BodyMember>({
   searchable: ['nameAr', 'nameEn', 'roleAr', 'roleEn'],
   // AFRICA-FIX 1.2b: the admin screen asks for limit=200.
   maxPageSize: 200,
-  extraPurgeTags: ['governance', 'home'], // 4.2: this collection's counts are on /home now
+  // 4.2: this collection's counts are on /home now. 018: `org_chart` — GET
+  // /org-chart shows members' names under their position.
+  extraPurgeTags: ['governance', 'home', 'org_chart'],
   label: (m) => m.nameAr,
   publishRules: assertPublishable,
   // Members are created published by default (the column defaults to 1), so
@@ -43,4 +46,26 @@ export class BodyMembersController extends CrudController<BodyMember>({
   validate: (m, _dto, ctx) => {
     if (ctx.isCreate && m.isPublished !== false) assertPublishable(m);
   },
-}) {}
+}) {
+  // Overriding drops the kernel's route decorators — re-applied here (crud.factory.ts).
+  @HttpPost()
+  override async create(@Body() dto: CreateBodyMemberDto, @Req() req: RequestContext): Promise<BodyMember> {
+    await this.validatePosition(dto.orgPositionId);
+    return super.create(dto, req);
+  }
+
+  @Patch(':id')
+  override async update(@Param('id') id: string, @Body() dto: UpdateBodyMemberDto, @Req() req: RequestContext): Promise<BodyMember> {
+    await this.validatePosition(dto.orgPositionId);
+    return super.update(id, dto, req);
+  }
+
+  /** 018: a bad org-chart position is a 400 naming the field, not a foreign-key 500. */
+  private async validatePosition(orgPositionId: string | null | undefined): Promise<void> {
+    if (!orgPositionId) return;
+    const rows: unknown[] = await this.dataSource.query('SELECT 1 FROM org_positions WHERE id = ? LIMIT 1', [orgPositionId]);
+    if (rows.length === 0) {
+      throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, 'The org-chart position does not exist', { field: 'orgPositionId' });
+    }
+  }
+}
