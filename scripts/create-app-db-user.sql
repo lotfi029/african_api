@@ -52,6 +52,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON homeafrican.languages           TO 'home
 GRANT SELECT, INSERT, UPDATE, DELETE ON homeafrican.library_items       TO 'homeafrican_app'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON homeafrican.governance_bodies   TO 'homeafrican_app'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON homeafrican.body_members        TO 'homeafrican_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON homeafrican.org_positions       TO 'homeafrican_app'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON homeafrican.meetings            TO 'homeafrican_app'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON homeafrican.meeting_attachments TO 'homeafrican_app'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON homeafrican.doc_categories      TO 'homeafrican_app'@'%';
