@@ -3590,7 +3590,7 @@ test('doc 51 §3.1: the placement matrix — published × show_on_home × show_o
     for (const hidden of ['showOnHome', 'showOnPage', 'homeSortOrder', 'isPublished']) {
       assert(!(hidden in card) && !(hidden in page.data[0]), `${hidden} must never reach the wire`);
     }
-    assert(home.partnersMeta?.total === page.total && ['logos', 'cards'].includes(home.partnersMeta.style), `partnersMeta {total = the partners page count, style}, got ${JSON.stringify(home.partnersMeta)} vs ${page.total}`);
+    assert(home.partnersMeta?.total === page.total && ['logos', 'cards', 'spotlight'].includes(home.partnersMeta.style), `partnersMeta {total = the partners page count, style}, got ${JSON.stringify(home.partnersMeta)} vs ${page.total}`);
   });
 });
 

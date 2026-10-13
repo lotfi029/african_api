@@ -9563,7 +9563,8 @@
             "type": "string",
             "enum": [
               "logos",
-              "cards"
+              "cards",
+              "spotlight"
             ]
           },
           "partnersPageIntroAr": {
