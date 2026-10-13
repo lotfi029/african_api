@@ -10,7 +10,7 @@
 --   languages, doc_categories (the 8 document pages), governance_bodies
 --   (board / assembly - no intro, no cover), site_settings (title, tagline,
 --   placement defaults - edit them in the dashboard), mail_settings,
---   mail_templates, redirects (old-site URLs), schema_migrations (001-018,
+--   mail_templates, redirects (old-site URLs), schema_migrations (001-019,
 --   no dev fixtures), typeorm_metadata.
 -- EMPTY: every content table - posts, library, documents, members,
 --   meetings, partners, licences, products, donations, about items, stats,
@@ -33,7 +33,7 @@
 --      sign in to the dashboard with the bootstrap admin.
 --
 -- VERIFY (after step 2):
---   SELECT COUNT(*) FROM schema_migrations;   -- 17
+--   SELECT COUNT(*) FROM schema_migrations;   -- 18
 --   SELECT COUNT(*) FROM users;               -- 0 (1 after step 3)
 --   SELECT COUNT(*) FROM posts;               -- 0
 --
@@ -960,7 +960,7 @@ INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('012_channel_i
 INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('013_user_create.sql','2026-10-09 21:53:47.909');
 INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('014_assembly_and_doc_pages.sql','2026-10-09 21:53:47.918');
 INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('015_partner_pages.sql','2026-10-09 21:53:47.940');
-INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('016_hero_video_cover.sql','2026-10-10 15:00:00.000'),('017_media_created.sql','2026-10-12 23:00:00.000'),('018_org_chart.sql','2026-10-13 09:00:00.000');
+INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('016_hero_video_cover.sql','2026-10-10 15:00:00.000'),('017_media_created.sql','2026-10-12 23:00:00.000'),('018_org_chart.sql','2026-10-13 09:00:00.000'),('019_partners_spotlight.sql','2026-10-13 14:40:00.000');
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
