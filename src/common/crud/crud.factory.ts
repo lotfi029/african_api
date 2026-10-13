@@ -13,6 +13,7 @@ import type { RequestContext } from '../request-context.js';
 import { Roles } from '../../auth/decorators/roles.decorator.js';
 import type { UserRole } from '../../database/entities/user.entity.js';
 import { touchesAssetPublication } from '../../cache/asset-publish-tags.js';
+import { batchSortUpdate } from './batch-sort-update.js';
 
 /**
  * Deliberately `any`: zod's own `ZodType`/`ZodSchema` type defaults its
@@ -27,9 +28,6 @@ import { touchesAssetPublication } from '../../cache/asset-publish-tags.js';
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyZodSchema = any;
-
-/** AFRICA-PERF-2.5: rows per reorder UPDATE (bounded placeholder count). */
-const REORDER_CHUNK = 500;
 
 // B3-2: was `pageSize` — every public list endpoint already uses
 // `{data, total, page, limit}` (KNOWN-ISSUES.md #6); standardising the
@@ -369,17 +367,7 @@ export function CrudController<E extends { id: string }>(opts: CrudFactoryOption
       // AFRICA-PERF-2.5: one UPDATE ... CASE per 500 items instead of one
       // UPDATE per item (200 members were 200 round trips with row locks
       // held). Table and column come from entity metadata, never the request.
-      const table = this.repo.metadata.tableName;
-      const column = this.repo.metadata.findColumnWithPropertyName('sortOrder')?.databaseName ?? 'sort_order';
-      await this.dataSource.transaction(async (manager) => {
-        for (let i = 0; i < dto.length; i += REORDER_CHUNK) {
-          const part = dto.slice(i, i + REORDER_CHUNK);
-          await manager.query(
-            `UPDATE \`${table}\` SET \`${column}\` = CASE id ${part.map(() => 'WHEN ? THEN ?').join(' ')} END WHERE id IN (${part.map(() => '?').join(',')})`,
-            [...part.flatMap((item) => [item.id, item.sortOrder]), ...part.map((item) => item.id)],
-          );
-        }
-      });
+      await this.dataSource.transaction((manager) => batchSortUpdate(manager, this.repo.target, 'sortOrder', dto));
       this.purge({ keepAssetPublish: true }); // order only: no asset changes visibility
       req.auditContext = {
         action: 'update',

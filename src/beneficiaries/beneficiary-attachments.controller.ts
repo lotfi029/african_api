@@ -9,6 +9,7 @@ import { BeneficiaryPostAttachment } from '../database/entities/beneficiary-post
 import { ProblemException } from '../common/problem-details/problem.exception.js';
 import { ErrorCode } from '../common/problem-details/error-codes.js';
 import { assertAltTextReady } from '../common/crud/crud.factory.js';
+import { batchSortUpdate } from '../common/crud/batch-sort-update.js';
 import type { RequestContext } from '../common/request-context.js';
 import { isBlank, lastAttachmentBlocked } from './publish-rule.js';
 import {
@@ -116,11 +117,9 @@ export class BeneficiaryAttachmentsController {
     if (owned !== ids.length) {
       throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, 'Some attachments do not belong to this post');
     }
-    await this.dataSource.transaction(async (manager) => {
-      for (const item of dto) {
-        await manager.update(BeneficiaryPostAttachment, { id: item.id, postId }, { sortOrder: item.sortOrder });
-      }
-    });
+    await this.dataSource.transaction((manager) =>
+      batchSortUpdate(manager, BeneficiaryPostAttachment, 'sortOrder', dto, { postId }),
+    );
     this.purge();
     req.auditContext = {
       action: 'update',
