@@ -26,6 +26,7 @@ import { BodyMembersModule } from './body-members/body-members.module.js';
 import { DocCategoriesModule } from './doc-categories/doc-categories.module.js';
 import { DocumentsModule } from './documents/documents.module.js';
 import { LibraryModule } from './library/library.module.js';
+import { LibraryDocumentsModule } from './library-documents/library-documents.module.js';
 import { MeetingsModule } from './meetings/meetings.module.js';
 import { RedirectsModule } from './redirects/redirects.module.js';
 import { SiteSettingsModule } from './site-settings/site-settings.module.js';
@@ -71,6 +72,7 @@ import { PreviewModule } from './preview/preview.module.js';
     DocCategoriesModule,
     DocumentsModule,
     LibraryModule,
+    LibraryDocumentsModule,
     MeetingsModule,
     RedirectsModule,
     SiteSettingsModule,

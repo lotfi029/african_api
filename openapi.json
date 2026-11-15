@@ -4268,6 +4268,313 @@
         ]
       }
     },
+    "/admin/library-documents": {
+      "post": {
+        "operationId": "LibraryDocumentsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLibraryDocumentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LibraryDocuments"
+        ]
+      },
+      "get": {
+        "operationId": "LibraryDocumentsController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "published",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LibraryDocuments"
+        ]
+      }
+    },
+    "/admin/library-documents/{id}": {
+      "patch": {
+        "operationId": "LibraryDocumentsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLibraryDocumentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LibraryDocuments"
+        ]
+      },
+      "get": {
+        "operationId": "LibraryDocumentsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LibraryDocuments"
+        ]
+      },
+      "delete": {
+        "operationId": "LibraryDocumentsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LibraryDocuments"
+        ]
+      }
+    },
+    "/admin/library-documents/reorder": {
+      "post": {
+        "operationId": "LibraryDocumentsController_reorder",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/admin_library_documentsReorderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LibraryDocuments"
+        ]
+      }
+    },
+    "/admin/library-documents/{id}/publish": {
+      "patch": {
+        "operationId": "LibraryDocumentsController_publish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/admin_library_documentsPublishDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "LibraryDocuments"
+        ]
+      }
+    },
+    "/library-documents/{type}": {
+      "get": {
+        "operationId": "LibraryDocumentsPublicController_byType",
+        "parameters": [
+          {
+            "name": "type",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemLang",
+            "required": false,
+            "in": "query",
+            "description": "The document's own language — not the UI locale.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LibraryDocumentsPublic"
+        ]
+      }
+    },
+    "/library-documents/items/{slug}": {
+      "get": {
+        "operationId": "LibraryDocumentsPublicController_bySlug",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LibraryDocumentsPublic"
+        ]
+      }
+    },
     "/admin/meetings": {
       "post": {
         "operationId": "MeetingsController_create",
@@ -7103,7 +7410,8 @@
               "goal",
               "mission",
               "value",
-              "feature"
+              "feature",
+              "vision"
             ]
           },
           "icon": {
@@ -7198,7 +7506,8 @@
               "goal",
               "mission",
               "value",
-              "feature"
+              "feature",
+              "vision"
             ]
           },
           "icon": {
@@ -8170,6 +8479,11 @@
             "pattern": "^\\d{1,10}\\.\\d{2}$",
             "nullable": true
           },
+          "linkUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "nullable": true
+          },
           "imageAssetId": {
             "type": "string",
             "nullable": true
@@ -8212,6 +8526,11 @@
           "priceSar": {
             "type": "string",
             "pattern": "^\\d{1,10}\\.\\d{2}$",
+            "nullable": true
+          },
+          "linkUrl": {
+            "type": "string",
+            "maxLength": 2048,
             "nullable": true
           },
           "imageAssetId": {
@@ -9084,6 +9403,279 @@
           }
         },
         "additionalProperties": false
+      },
+      "CreateLibraryDocumentDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "book",
+              "file"
+            ]
+          },
+          "titleAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191
+          },
+          "titleEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "descriptionAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "descriptionEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "authorAr": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "authorEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "languageCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 5,
+            "nullable": true
+          },
+          "coverAssetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "fileAssetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "externalUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "nullable": true
+          },
+          "isPublished": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "type",
+          "titleAr"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateLibraryDocumentDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "book",
+              "file"
+            ]
+          },
+          "titleAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191
+          },
+          "titleEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "descriptionAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "descriptionEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "authorAr": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "authorEn": {
+            "type": "string",
+            "maxLength": 191,
+            "nullable": true
+          },
+          "languageCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 5,
+            "nullable": true
+          },
+          "coverAssetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "fileAssetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "externalUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "nullable": true
+          },
+          "isPublished": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191
+          }
+        },
+        "additionalProperties": false
+      },
+      "admin_library_documentsReorderDto": {
+        "minItems": 1,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sortOrder": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "id",
+            "sortOrder"
+          ]
+        }
+      },
+      "admin_library_documentsPublishDto": {
+        "type": "object",
+        "properties": {
+          "isPublished": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PublicLibraryDocument": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "book",
+              "file"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "titleAr": {
+            "type": "string"
+          },
+          "titleEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "descriptionAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "descriptionEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "authorAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "authorEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "languageCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "coverAsset": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          },
+          "fileAsset": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicMediaAsset"
+              }
+            ]
+          },
+          "externalUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "/files/:publicId for an uploaded PDF, else the external link."
+          },
+          "isExternal": {
+            "type": "boolean",
+            "description": "True when url points off-site (open in a new tab)."
+          },
+          "sortOrder": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "slug",
+          "titleAr",
+          "titleEn",
+          "descriptionAr",
+          "descriptionEn",
+          "authorAr",
+          "authorEn",
+          "languageCode",
+          "coverAsset",
+          "fileAsset",
+          "externalUrl",
+          "url",
+          "isExternal",
+          "sortOrder"
+        ]
       },
       "CreateMeetingDto": {
         "type": "object",
