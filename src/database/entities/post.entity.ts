@@ -46,6 +46,10 @@ export class Post {
   @Column({ name: 'is_published', type: 'boolean', default: false })
   isPublished: boolean;
 
+  /** Migration 023: the landing page's main card for this section. */
+  @Column({ name: 'is_featured', type: 'boolean', default: false })
+  isFeatured: boolean;
+
   @Column({ name: 'created_by', type: 'bigint', unsigned: true, nullable: true })
   createdBy: string | null;
 

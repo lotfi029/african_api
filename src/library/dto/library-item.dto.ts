@@ -31,6 +31,7 @@ export const createLibraryItemSchema = z
     /** Only meaningful for `type: 'image'` — otherwise auto-filled by the resolver. */
     coverAssetId: z.string().nullable().optional(),
     isPublished: z.boolean().optional(),
+    isFeatured: z.boolean().optional(),
     sortOrder: z.number().int().optional(),
   })
   .strict();

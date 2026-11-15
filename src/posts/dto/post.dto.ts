@@ -15,6 +15,7 @@ export const createPostSchema = z
     coverAssetId: z.string().nullable().optional(),
     publishedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     isPublished: z.boolean().optional(),
+    isFeatured: z.boolean().optional(),
   })
   .strict();
 

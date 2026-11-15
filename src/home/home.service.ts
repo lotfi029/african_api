@@ -36,12 +36,22 @@ import { loadLibraryCounts } from '../languages/library-counts.js';
 const ABOUT_KINDS: AboutItemKind[] = ['goal', 'mission', 'value', 'feature', 'vision'];
 const LIBRARY_TYPES: LibraryItemType[] = ['audio', 'video', 'podcast', 'image'];
 const NEWS_LATEST = 3;
-const LIBRARY_LATEST = 3;
+const LIBRARY_LATEST = 6;
 const BENEFICIARIES_LATEST = 3;
 
 /** Doc 51 §3.5: settings.partnersHomeLimit is 1–24 (site-settings.dto.ts); 8 is the column default. */
 const PARTNERS_HOME_MAX = 24;
 const PARTNERS_HOME_DEFAULT = 8;
+
+/**
+ * Migration 023: puts the featured row (when there is one) first, followed
+ * by the newest rows without it, capped at `limit`. With no featured row the
+ * list is returned as it came, so nothing changes until an editor flags one.
+ */
+export function featuredFirst<T extends { id: string }>(lead: T | null, rows: T[], limit: number): T[] {
+  if (!lead) return rows.slice(0, limit);
+  return [lead, ...rows.filter((r) => r.id !== lead.id)].slice(0, limit);
+}
 
 /**
  * 30-backend-finishing-prompt.md §2.5 (task 5): these slugs are a
@@ -138,8 +148,14 @@ export class HomeService {
       this.settingsRepo.findOne({ where: { id: '1' }, relations: { introCoverAsset: true } }),
       this.statsRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
       this.aboutRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
-      this.postsRepo.find({ where: { isPublished: true }, order: { publishedOn: 'DESC', id: 'DESC' }, take: NEWS_LATEST, relations: { coverAsset: true } }),
-      this.productsRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' }, relations: { imageAsset: true } }),
+      // Migration 023: the newest featured post leads the home news (the
+      // landing page's main card); the rest are the newest posts.
+      Promise.all([
+        this.postsRepo.findOne({ where: { isPublished: true, isFeatured: true }, order: { publishedOn: 'DESC', id: 'DESC' }, relations: { coverAsset: true } }),
+        this.postsRepo.find({ where: { isPublished: true }, order: { publishedOn: 'DESC', id: 'DESC' }, take: NEWS_LATEST, relations: { coverAsset: true } }),
+      ]).then(([lead, rows]) => featuredFirst(lead, rows, NEWS_LATEST)),
+      // Featured work fields first (the main card), then the editor's order.
+      this.productsRepo.find({ where: { isPublished: true }, order: { isFeatured: 'DESC', sortOrder: 'ASC', id: 'ASC' }, relations: { imageAsset: true } }),
       // Doc 51 §3.5: the landing page's own selection and order; capped
       // below by settings.partnersHomeLimit (≤ PARTNERS_HOME_MAX).
       this.partnersRepo.find({
@@ -160,12 +176,11 @@ export class HomeService {
         .where('i.isPublished = true')
         .groupBy('i.type')
         .getRawMany<{ type: LibraryItemType; count: string }>(),
-      this.libraryRepo.find({
-        where: { isPublished: true },
-        order: { publishedOn: 'DESC' },
-        take: LIBRARY_LATEST,
-        relations: { coverAsset: true },
-      }),
+      // Migration 023: the newest featured item is the library's main card.
+      Promise.all([
+        this.libraryRepo.findOne({ where: { isPublished: true, isFeatured: true }, order: { publishedOn: 'DESC', id: 'DESC' }, relations: { coverAsset: true } }),
+        this.libraryRepo.find({ where: { isPublished: true }, order: { publishedOn: 'DESC', id: 'DESC' }, take: LIBRARY_LATEST, relations: { coverAsset: true } }),
+      ]).then(([lead, rows]) => featuredFirst(lead, rows, LIBRARY_LATEST)),
       // 4.2/FR-H-01: the hero's third live figure (published governance
       // documents) — hero.component.ts previously summed this itself with
       // four extra forkJoin requests on the home page's critical path

@@ -47,6 +47,10 @@ export class Product {
   @Column({ name: 'is_published', type: 'boolean', default: false })
   isPublished: boolean;
 
+  /** Migration 023: the landing page's main card for this section. */
+  @Column({ name: 'is_featured', type: 'boolean', default: false })
+  isFeatured: boolean;
+
   @Column({ name: 'sort_order', type: 'int', default: 0 })
   sortOrder: number;
 
