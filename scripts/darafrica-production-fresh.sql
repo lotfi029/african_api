@@ -10,10 +10,10 @@
 --   languages, doc_categories (the 8 document pages), governance_bodies
 --   (board / assembly - no intro, no cover), site_settings (title, tagline,
 --   placement defaults - edit them in the dashboard), mail_settings,
---   mail_templates, redirects (old-site URLs), schema_migrations (001-019,
+--   mail_templates, redirects (old-site URLs), schema_migrations (001-022,
 --   no dev fixtures), typeorm_metadata.
 -- EMPTY: every content table - posts, library, documents, members,
---   meetings, partners, licences, products, donations, about items, stats,
+--   meetings, partners, licences, products (work fields), library documents, donations, about items, stats,
 --   channels, beneficiary posts, org-chart positions, media, messages, logs -
 --   and users/sessions.
 --
@@ -33,7 +33,7 @@
 --      sign in to the dashboard with the bootstrap admin.
 --
 -- VERIFY (after step 2):
---   SELECT COUNT(*) FROM schema_migrations;   -- 18
+--   SELECT COUNT(*) FROM schema_migrations;   -- 21
 --   SELECT COUNT(*) FROM users;               -- 0 (1 after step 3)
 --   SELECT COUNT(*) FROM posts;               -- 0
 --
@@ -65,7 +65,7 @@ DROP TABLE IF EXISTS `about_items`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `about_items` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  `kind` enum('goal','mission','value','feature') NOT NULL,
+  `kind` enum('goal','mission','value','feature','vision') NOT NULL,
   `icon` varchar(40) DEFAULT NULL,
   `title_ar` varchar(191) NOT NULL,
   `title_en` varchar(191) DEFAULT NULL,
@@ -358,6 +358,38 @@ CREATE TABLE `languages` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_lang_code` (`code`),
   KEY `ix_lang_order` (`is_published`,`sort_order`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `library_documents`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `library_documents` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `type` enum('book','file') NOT NULL,
+  `slug` varchar(191) NOT NULL,
+  `title_ar` varchar(191) NOT NULL,
+  `title_en` varchar(191) DEFAULT NULL,
+  `description_ar` text DEFAULT NULL,
+  `description_en` text DEFAULT NULL,
+  `author_ar` varchar(191) DEFAULT NULL,
+  `author_en` varchar(191) DEFAULT NULL,
+  `language_code` varchar(5) DEFAULT NULL,
+  `cover_asset_id` bigint(20) unsigned DEFAULT NULL,
+  `file_asset_id` bigint(20) unsigned DEFAULT NULL,
+  `external_url` varchar(2048) DEFAULT NULL,
+  `is_published` tinyint(1) NOT NULL DEFAULT 0,
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  `created_at` datetime(3) NOT NULL DEFAULT current_timestamp(3),
+  `updated_at` datetime(3) NOT NULL DEFAULT current_timestamp(3) ON UPDATE current_timestamp(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_library_documents_slug` (`slug`),
+  KEY `ix_library_documents_page` (`type`,`is_published`,`sort_order`),
+  KEY `fk_library_documents_lang` (`language_code`),
+  KEY `fk_library_documents_cover` (`cover_asset_id`),
+  KEY `fk_library_documents_file` (`file_asset_id`),
+  CONSTRAINT `fk_library_documents_cover` FOREIGN KEY (`cover_asset_id`) REFERENCES `media_assets` (`id`),
+  CONSTRAINT `fk_library_documents_file` FOREIGN KEY (`file_asset_id`) REFERENCES `media_assets` (`id`),
+  CONSTRAINT `fk_library_documents_lang` FOREIGN KEY (`language_code`) REFERENCES `languages` (`code`) ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `library_items`;
@@ -692,6 +724,7 @@ CREATE TABLE `products` (
   `summary_ar` text DEFAULT NULL,
   `summary_en` text DEFAULT NULL,
   `price_sar` decimal(12,2) DEFAULT NULL,
+  `link_url` varchar(2048) DEFAULT NULL,
   `image_asset_id` bigint(20) unsigned DEFAULT NULL,
   `is_published` tinyint(1) NOT NULL DEFAULT 0,
   `sort_order` int(11) NOT NULL DEFAULT 0,
@@ -960,7 +993,7 @@ INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('012_channel_i
 INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('013_user_create.sql','2026-10-09 21:53:47.909');
 INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('014_assembly_and_doc_pages.sql','2026-10-09 21:53:47.918');
 INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('015_partner_pages.sql','2026-10-09 21:53:47.940');
-INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('016_hero_video_cover.sql','2026-10-10 15:00:00.000'),('017_media_created.sql','2026-10-12 23:00:00.000'),('018_org_chart.sql','2026-10-13 09:00:00.000'),('019_partners_spotlight.sql','2026-10-13 14:40:00.000');
+INSERT INTO `schema_migrations` (`version`, `applied_at`) VALUES ('016_hero_video_cover.sql','2026-10-10 15:00:00.000'),('017_media_created.sql','2026-10-12 23:00:00.000'),('018_org_chart.sql','2026-10-13 09:00:00.000'),('019_partners_spotlight.sql','2026-10-13 14:40:00.000'),('020_products_link_url.sql','2026-11-15 12:00:00.000'),('021_library_documents.sql','2026-11-15 12:00:00.000'),('022_about_vision.sql','2026-11-15 12:00:00.000');
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;

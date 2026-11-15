@@ -13,6 +13,7 @@ import { Partner } from '../database/entities/partner.entity.js';
 import { Channel } from '../database/entities/channel.entity.js';
 import { Language } from '../database/entities/language.entity.js';
 import { LibraryItem, type LibraryItemType } from '../database/entities/library-item.entity.js';
+import { LIBRARY_DOCUMENT_TYPES, LibraryDocument, type LibraryDocumentType } from '../database/entities/library-document.entity.js';
 import { Document } from '../database/entities/document.entity.js';
 import { Meeting } from '../database/entities/meeting.entity.js';
 import { BodyMember } from '../database/entities/body-member.entity.js';
@@ -31,7 +32,8 @@ import {
 } from './public-home.js';
 import { loadLibraryCounts } from '../languages/library-counts.js';
 
-const ABOUT_KINDS: AboutItemKind[] = ['goal', 'mission', 'value', 'feature'];
+// 'vision' (migration 022): the /about/vision page — one headline statement plus pillars.
+const ABOUT_KINDS: AboutItemKind[] = ['goal', 'mission', 'value', 'feature', 'vision'];
 const LIBRARY_TYPES: LibraryItemType[] = ['audio', 'video', 'podcast', 'image'];
 const NEWS_LATEST = 3;
 const LIBRARY_LATEST = 3;
@@ -73,6 +75,7 @@ export class HomeService {
     @InjectRepository(Channel) private readonly channelsRepo: Repository<Channel>,
     @InjectRepository(Language) private readonly languagesRepo: Repository<Language>,
     @InjectRepository(LibraryItem) private readonly libraryRepo: Repository<LibraryItem>,
+    @InjectRepository(LibraryDocument) private readonly libraryDocumentRepo: Repository<LibraryDocument>,
     @InjectRepository(Document) private readonly documentRepo: Repository<Document>,
     @InjectRepository(Meeting) private readonly meetingRepo: Repository<Meeting>,
     @InjectRepository(BodyMember) private readonly bodyMemberRepo: Repository<BodyMember>,
@@ -130,6 +133,7 @@ export class HomeService {
       memberCountRows,
       meetingCountRows,
       latestBeneficiaries,
+      libraryDocumentCountRows,
     ] = await Promise.all([
       this.settingsRepo.findOne({ where: { id: '1' }, relations: { introCoverAsset: true } }),
       this.statsRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
@@ -201,13 +205,26 @@ export class HomeService {
         .groupBy('b.slug')
         .getRawMany<{ slug: string; count: string }>(),
       this.loadLatestBeneficiaries(),
+      // Migration 021: «الكتب» / «الملفات» — counted alongside the four
+      // link types so the library side nav can show all six.
+      this.libraryDocumentRepo
+        .createQueryBuilder('d')
+        .select('d.type', 'type')
+        .addSelect('COUNT(*)', 'count')
+        .where('d.isPublished = true')
+        .groupBy('d.type')
+        .getRawMany<{ type: LibraryDocumentType; count: string }>(),
     ]);
 
     const publicAboutItems = aboutItems.map(toPublicAboutItem);
     const aboutItemsByKind = Object.fromEntries(ABOUT_KINDS.map((kind) => [kind, publicAboutItems.filter((i) => i.kind === kind)]));
 
     const countByType = new Map(libraryCountRows.map((r) => [r.type, Number(r.count)]));
-    const libraryCounts = Object.fromEntries(LIBRARY_TYPES.map((type) => [type, countByType.get(type) ?? 0]));
+    const docCountByType = new Map(libraryDocumentCountRows.map((r) => [r.type, Number(r.count)]));
+    const libraryCounts = {
+      ...Object.fromEntries(LIBRARY_TYPES.map((type) => [type, countByType.get(type) ?? 0])),
+      ...Object.fromEntries(LIBRARY_DOCUMENT_TYPES.map((type) => [type, docCountByType.get(type) ?? 0])),
+    };
 
     // 30-backend-finishing-prompt.md §2.5 (task 5): project every slug the
     // aggregate query actually returned (a fifth category, a third body),

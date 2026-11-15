@@ -18,7 +18,7 @@ export const ABOUT_ITEM_ICONS = [
 
 export const createAboutItemSchema = z
   .object({
-    kind: z.enum(['goal', 'mission', 'value', 'feature']),
+    kind: z.enum(['goal', 'mission', 'value', 'feature', 'vision']),
     icon: z.enum(ABOUT_ITEM_ICONS).nullable().optional(),
     titleAr: z.string().min(1).max(191),
     titleEn: z.string().max(191).nullable().optional(),

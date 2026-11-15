@@ -2,7 +2,7 @@ import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, Primary
 import { decimalTransformer } from './decimal.transformer.js';
 import { MediaAsset } from './media-asset.entity.js';
 
-/** منتجاتنا */
+/** مجالات عملنا (formerly منتجاتنا) — work-field cards on the home page. */
 @Entity('products')
 @Unique('uq_products_slug', ['slug'])
 @Index('ix_products_order', ['isPublished', 'sortOrder'])
@@ -28,6 +28,14 @@ export class Product {
   /** NULL = donor chooses the amount */
   @Column({ name: 'price_sar', type: 'decimal', precision: 12, scale: 2, nullable: true, transformer: decimalTransformer })
   priceSar: string | null;
+
+  /**
+   * Where the work-field card leads: an absolute http(s) URL or a
+   * site-relative path ("/ar/library/books"). NULL = the card has no link.
+   * Migration 020.
+   */
+  @Column({ name: 'link_url', type: 'varchar', length: 2048, nullable: true })
+  linkUrl: string | null;
 
   @Column({ name: 'image_asset_id', type: 'bigint', unsigned: true, nullable: true })
   imageAssetId: string | null;

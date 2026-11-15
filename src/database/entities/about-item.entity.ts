@@ -1,15 +1,15 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
-export type AboutItemKind = 'goal' | 'mission' | 'value' | 'feature';
+export type AboutItemKind = 'goal' | 'mission' | 'value' | 'feature' | 'vision';
 
-/** من نحن + مميزات الجمعية */
+/** من نحن + مميزات الجمعية + الرؤية (vision, migration 022) */
 @Entity('about_items')
 @Index('ix_about_kind', ['kind', 'isPublished', 'sortOrder'])
 export class AboutItem {
   @PrimaryGeneratedColumn({ type: 'bigint', unsigned: true })
   id: string;
 
-  @Column({ type: 'enum', enum: ['goal', 'mission', 'value', 'feature'] as AboutItemKind[] })
+  @Column({ type: 'enum', enum: ['goal', 'mission', 'value', 'feature', 'vision'] as AboutItemKind[] })
   kind: AboutItemKind;
 
   /**

@@ -28,6 +28,8 @@ export interface PublicProduct {
   summaryAr: string | null;
   summaryEn: string | null;
   priceSar: string | null;
+  /** Migration 020: where the work-field card leads (URL or site path), or null. */
+  linkUrl: string | null;
   imageAsset: PublicMediaAsset | null;
   sortOrder: number;
 }
@@ -41,6 +43,7 @@ export function toPublicProduct(product: Product): PublicProduct {
     summaryAr: product.summaryAr,
     summaryEn: product.summaryEn,
     priceSar: product.priceSar,
+    linkUrl: product.linkUrl,
     imageAsset: toPublicAsset(product.imageAsset),
     sortOrder: product.sortOrder,
   };

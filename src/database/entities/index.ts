@@ -12,6 +12,7 @@ import { Partner } from './partner.entity.js';
 import { Channel } from './channel.entity.js';
 import { Language } from './language.entity.js';
 import { LibraryItem } from './library-item.entity.js';
+import { LibraryDocument } from './library-document.entity.js';
 import { GovernanceBody } from './governance-body.entity.js';
 import { BodyMember } from './body-member.entity.js';
 import { Meeting } from './meeting.entity.js';
@@ -45,6 +46,7 @@ export {
   Channel,
   Language,
   LibraryItem,
+  LibraryDocument,
   GovernanceBody,
   BodyMember,
   Meeting,
@@ -64,7 +66,7 @@ export {
   OrgPosition,
 };
 
-/** All 30 entities: 001_schema.sql's tables in its order, then migrations 006, 007 and 010's. */
+/** All entities: 001_schema.sql's tables in its order, then later migrations' (006, 007, 010, 018, 021). */
 export const entities = [
   User,
   Session,
@@ -97,4 +99,5 @@ export const entities = [
   BeneficiaryPostAttachment,
   Licence,
   OrgPosition,
+  LibraryDocument,
 ];
