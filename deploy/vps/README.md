@@ -1,6 +1,6 @@
 # africadawah.org on the Hostinger VPS
 
-The site runs on the same VPS as ta3lom: `srv2027226.hstgr.cloud`, **179.198.219.7** (KVM 2,
+The site runs on the same VPS as ta3lom: `srv2112026.hstgr.cloud`, **31.97.76.239** (KVM 2,
 Ubuntu 26.04). It sits beside ta3lom and touches nothing of it except one new file in the shared
 Caddy's `conf/`.
 
@@ -52,12 +52,16 @@ covers `africa-*` once the packages exist (step 1.8). Otherwise create a fine-gr
 echo '<token>' | docker login ghcr.io -u lotfi029 --password-stdin
 ```
 
+Run it **as the deploy user** (the one in `VPS_USER`), not only as root: Docker logins are per
+user. A root-only login makes every automatic release fail at `pull` (it rolls back safely, but
+nothing ships). Check with `docker pull ghcr.io/lotfi029/africa-api:latest` as that user.
+
 ### 1.2 The folder
 
 ```bash
 sudo mkdir -p /srv/africa && sudo chown "$USER": /srv/africa
 # from your machine, in africa_api:
-scp -r deploy/vps <user>@179.198.219.7:/srv/africa/africa-deploy
+scp -r deploy/vps <user>@31.97.76.239:/srv/africa/africa-deploy
 ```
 
 ### 1.3 Secrets
@@ -129,11 +133,11 @@ config, so ta3lom keeps serving either way.
 From your own machine (`-k` because the certificate is internal):
 
 ```bash
-curl -k --resolve africadawah.org:443:179.198.219.7 https://africadawah.org/health
-curl -k --resolve africadawah.org:443:179.198.219.7 -o /dev/null -w '%{http_code}\n' https://africadawah.org/ar
+curl -k --resolve africadawah.org:443:31.97.76.239 https://africadawah.org/health
+curl -k --resolve africadawah.org:443:31.97.76.239 -o /dev/null -w '%{http_code}\n' https://africadawah.org/ar
 ```
 
-To use the dashboard in a browser before the switch, add `179.198.219.7 africadawah.org` to your
+To use the dashboard in a browser before the switch, add `31.97.76.239 africadawah.org` to your
 computer's hosts file, accept the certificate warning, and go to `https://africadawah.org/admin/login`.
 Remove the hosts line afterwards.
 
@@ -145,12 +149,12 @@ starts empty. If someone did enter content there, see §4.3 first.
 1. hPanel → the `africadawah.org` website → **CDN**: turn it off. Today `www` resolves through
    `*.cdn.hstgr.net`, which would keep serving the old site.
 2. hPanel → Domains → `africadawah.org` → **DNS / Nameservers** (DNS zone editor):
-   - `@` **A** → `179.198.219.7`. Delete the other `@` A records (today `212.1.212.86` and
+   - `@` **A** → `31.97.76.239`. Delete the other `@` A records (today `212.1.212.86` and
      `195.35.60.28`). There must be exactly one.
-   - `www`: **A** → `179.198.219.7`, or CNAME → `africadawah.org`. Remove the CDN record.
+   - `www`: **A** → `31.97.76.239`, or CNAME → `africadawah.org`. Remove the CDN record.
    - `api`: delete it. The API has no public host any more.
    - Leave MX / TXT (mail, SPF, DKIM) exactly as they are.
-3. Wait until `nslookup africadawah.org 8.8.8.8` returns only `179.198.219.7`. The TTL is 60 s
+3. Wait until `nslookup africadawah.org 8.8.8.8` returns only `31.97.76.239`. The TTL is 60 s
    today, so usually minutes.
 4. Switch Caddy to real certificates:
    ```bash
@@ -173,12 +177,14 @@ Both repositories (`african_api` and `african_web`) have `.github/workflows/vps-
    command="/srv/africa/africa-deploy/deploy.sh",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAA… africa-deploy
    ```
    With that key, SSH can only run `deploy.sh api <tag>` or `deploy.sh web <tag>`. Anything else
-   is refused.
+   is refused. Check that `authorized_keys` ends with a newline before appending (`tail -c1`);
+   otherwise the new line joins the previous key and both stop working. Test from your machine:
+   `ssh -i africa-deploy <user>@<host> status` must print `refused: only 'api <tag>' …`.
 2. **Secrets, in both repositories** (Settings → Secrets and variables → Actions):
-   - `VPS_HOST` = `179.198.219.7`;
+   - `VPS_HOST` = `31.97.76.239`;
    - `VPS_USER` = the deploy user;
    - `VPS_SSH_KEY` = the private key file's content;
-   - `VPS_KNOWN_HOSTS` = the output of `ssh-keyscan 179.198.219.7`.
+   - `VPS_KNOWN_HOSTS` = the output of `ssh-keyscan 31.97.76.239`.
 3. **Build the first images.** Actions → **VPS deploy** → Run workflow, on `main`, in each
    repository. This only builds and pushes; it doesn't deploy until step 4. The first run creates
    the GHCR packages; give the VPS's token access to them if it can't pull.
