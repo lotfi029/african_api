@@ -8366,6 +8366,9 @@
           },
           "isPublished": {
             "type": "boolean"
+          },
+          "isFeatured": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -8412,6 +8415,9 @@
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "isPublished": {
+            "type": "boolean"
+          },
+          "isFeatured": {
             "type": "boolean"
           },
           "slug": {
@@ -8491,6 +8497,9 @@
           "isPublished": {
             "type": "boolean"
           },
+          "isFeatured": {
+            "type": "boolean"
+          },
           "sortOrder": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -8538,6 +8547,9 @@
             "nullable": true
           },
           "isPublished": {
+            "type": "boolean"
+          },
+          "isFeatured": {
             "type": "boolean"
           },
           "sortOrder": {
@@ -9258,6 +9270,9 @@
           "isPublished": {
             "type": "boolean"
           },
+          "isFeatured": {
+            "type": "boolean"
+          },
           "sortOrder": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -9358,6 +9373,9 @@
             "nullable": true
           },
           "isPublished": {
+            "type": "boolean"
+          },
+          "isFeatured": {
             "type": "boolean"
           },
           "sortOrder": {

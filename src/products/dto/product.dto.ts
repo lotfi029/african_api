@@ -25,6 +25,7 @@ export const createProductSchema = z
       .optional(),
     imageAssetId: z.string().nullable().optional(),
     isPublished: z.boolean().optional(),
+    isFeatured: z.boolean().optional(),
     sortOrder: z.number().int().optional(),
   })
   .strict();
