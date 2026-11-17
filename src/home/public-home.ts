@@ -1,5 +1,5 @@
 import type { Product } from '../database/entities/product.entity.js';
-import type { Partner } from '../database/entities/partner.entity.js';
+import type { Partner, PartnerType } from '../database/entities/partner.entity.js';
 import type { SiteSettings } from '../database/entities/site-settings.entity.js';
 import type { Stat } from '../database/entities/stat.entity.js';
 import type { AboutItem, AboutItemKind } from '../database/entities/about-item.entity.js';
@@ -57,6 +57,10 @@ export interface PublicPartner {
   id: string;
   /** The detail page: /partners/:slug. */
   slug: string;
+  /** Migration 024: the partners page group. */
+  type: PartnerType;
+  /** Migration 024: the year the partnership started. */
+  year: number | null;
   nameAr: string;
   nameEn: string | null;
   briefAr: string | null;
@@ -79,6 +83,8 @@ export function toPublicPartner(partner: Partner): PublicPartner {
   return {
     id: partner.id,
     slug: partner.slug,
+    type: partner.type ?? 'supporter',
+    year: partner.year ?? null,
     nameAr: partner.nameAr,
     nameEn: partner.nameEn,
     briefAr: partner.briefAr,
@@ -137,6 +143,10 @@ export class PublicPartnerSchema implements PublicPartner {
   id: string;
   @ApiProperty({ description: 'The detail page: /partners/:slug.' })
   slug: string;
+  @ApiProperty({ enum: ['implementation', 'supporter', 'award'], description: 'Migration 024: the partners page group.' })
+  type: PartnerType;
+  @ApiProperty({ type: Number, nullable: true, description: 'Migration 024: the year the partnership started.' })
+  year: number | null;
   @ApiProperty()
   nameAr: string;
   @ApiProperty({ type: String, nullable: true })

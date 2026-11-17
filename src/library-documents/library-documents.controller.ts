@@ -30,8 +30,9 @@ const BaseLibraryDocumentsController = CrudController<LibraryDocument>({
   sortable: true,
   searchable: ['titleAr', 'titleEn', 'authorAr', 'authorEn'],
   // `library` is the tag the public routes are served under; `home` because
-  // /home carries the library's per-type counts.
-  extraPurgeTags: ['home', 'library'],
+  // /home carries the library's per-type counts; `languages` because
+  // GET /languages counts books and files per language too.
+  extraPurgeTags: ['home', 'library', 'languages'],
   label: (d) => d.titleAr,
   publishRules: assertHasTarget,
   validate: (merged, _dto, ctx) => {

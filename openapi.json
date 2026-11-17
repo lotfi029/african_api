@@ -961,6 +961,62 @@
         ]
       }
     },
+    "/admin/media/{id}/logo-check": {
+      "get": {
+        "operationId": "MediaController_logoCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Media"
+        ]
+      }
+    },
+    "/admin/media/{id}/logo-fix": {
+      "post": {
+        "operationId": "MediaController_logoFix",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Media"
+        ]
+      }
+    },
     "/admin/media/{id}": {
       "patch": {
         "operationId": "MediaController_setAltText",
@@ -4193,6 +4249,29 @@
             }
           },
           {
+            "name": "dur",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated duration buckets: short (< 15 min), medium (15–45), long (> 45).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "editor (default for one type) | newest (default for all) | title",
+            "schema": {
+              "enum": [
+                "editor",
+                "newest",
+                "title"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "name": "q",
             "required": false,
             "in": "query",
@@ -4517,6 +4596,27 @@
             }
           },
           {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "editor",
+                "newest",
+                "title"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "itemLang",
             "required": false,
             "in": "query",
@@ -4560,6 +4660,15 @@
             "name": "slug",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "preview",
+            "required": false,
+            "in": "query",
+            "description": "A token from GET /admin/preview-token, lets this show an unpublished row.",
             "schema": {
               "type": "string"
             }
@@ -6780,7 +6889,8 @@
                 "meetings",
                 "beneficiary_posts",
                 "body_members",
-                "partners"
+                "partners",
+                "library_documents"
               ],
               "type": "string"
             }
@@ -7618,6 +7728,20 @@
             "type": "string",
             "nullable": true
           },
+          "type": {
+            "type": "string",
+            "enum": [
+              "implementation",
+              "supporter",
+              "award"
+            ]
+          },
+          "year": {
+            "type": "integer",
+            "minimum": 1900,
+            "maximum": 2100,
+            "nullable": true
+          },
           "isPublished": {
             "type": "boolean"
           },
@@ -7683,6 +7807,20 @@
           "url": {
             "description": "http(s) URL, at most 255 characters; an empty string is stored as null",
             "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "implementation",
+              "supporter",
+              "award"
+            ]
+          },
+          "year": {
+            "type": "integer",
+            "minimum": 1900,
+            "maximum": 2100,
             "nullable": true
           },
           "isPublished": {
@@ -7771,6 +7909,20 @@
             "type": "string",
             "description": "The detail page: /partners/:slug."
           },
+          "type": {
+            "type": "string",
+            "enum": [
+              "implementation",
+              "supporter",
+              "award"
+            ],
+            "description": "Migration 024: the partners page group."
+          },
+          "year": {
+            "type": "number",
+            "nullable": true,
+            "description": "Migration 024: the year the partnership started."
+          },
           "nameAr": {
             "type": "string"
           },
@@ -7815,6 +7967,8 @@
         "required": [
           "id",
           "slug",
+          "type",
+          "year",
           "nameAr",
           "nameEn",
           "briefAr",
@@ -7908,6 +8062,20 @@
             "type": "string",
             "description": "The detail page: /partners/:slug."
           },
+          "type": {
+            "type": "string",
+            "enum": [
+              "implementation",
+              "supporter",
+              "award"
+            ],
+            "description": "Migration 024: the partners page group."
+          },
+          "year": {
+            "type": "number",
+            "nullable": true,
+            "description": "Migration 024: the year the partnership started."
+          },
           "nameAr": {
             "type": "string"
           },
@@ -7980,6 +8148,8 @@
         "required": [
           "id",
           "slug",
+          "type",
+          "year",
           "nameAr",
           "nameEn",
           "briefAr",

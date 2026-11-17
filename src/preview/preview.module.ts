@@ -7,10 +7,11 @@ import { Meeting } from '../database/entities/meeting.entity.js';
 import { BeneficiaryPost } from '../database/entities/beneficiary-post.entity.js';
 import { BodyMember } from '../database/entities/body-member.entity.js';
 import { Partner } from '../database/entities/partner.entity.js';
+import { LibraryDocument } from '../database/entities/library-document.entity.js';
 import { PreviewController } from './preview.controller.js';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Post, LibraryItem, Meeting, BeneficiaryPost, BodyMember, Partner]), ConfigModule],
+  imports: [TypeOrmModule.forFeature([Post, LibraryItem, Meeting, BeneficiaryPost, BodyMember, Partner, LibraryDocument]), ConfigModule],
   controllers: [PreviewController],
 })
 export class PreviewModule {}

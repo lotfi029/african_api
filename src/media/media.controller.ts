@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ApiCookieAuth, ApiExtraModels, ApiQuery } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { z } from 'zod';
 import type { Response } from 'express';
 import { ASSET_PUBLIC_MEMO_TAGS, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MediaService } from './media.service.js';
 import { MediaIntegrityService, type IntegrityReport } from './media-integrity.service.js';
@@ -20,6 +21,7 @@ import { ErrorCode } from '../common/problem-details/error-codes.js';
 // refused. Multer's 413 already reads «… PDF up to 10 MB» in the admin.
 const MULTIPART_BODY_LIMIT = MAX_PDF_BYTES;
 const DEFAULT_LIMIT = 20;
+const logoFixSchema = z.object({ trim: z.boolean().optional(), removeBackground: z.boolean().optional() }).strict();
 const MAX_LIMIT = 100;
 
 @Controller('admin/media')
@@ -90,6 +92,27 @@ export class MediaController {
       };
     }
     return asset;
+  }
+
+  /** Partner logo checks for one image asset (library & partners redesign). */
+  @Get(':id/logo-check')
+  logoCheck(@Param('id') id: string) {
+    return this.mediaService.logoReport(id);
+  }
+
+  /**
+   * Makes a fixed copy of a logo — `{ trim?: boolean, removeBackground?: boolean }`
+   * — as a new asset, and returns it with its own logo report.
+   */
+  @Post(':id/logo-fix')
+  async logoFix(@Param('id') id: string, @Body() body: unknown, @Req() req: RequestContext) {
+    const parsed = logoFixSchema.safeParse(body ?? {});
+    if (!parsed.success || (!parsed.data.trim && !parsed.data.removeBackground)) {
+      throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, 'Choose at least one fix: trim or removeBackground');
+    }
+    const asset = await this.mediaService.fixLogoAsset(id, { trim: !!parsed.data.trim, removeBackground: !!parsed.data.removeBackground }, req.user!.id);
+    req.auditContext = { action: 'create', entityType: 'media_assets', entityId: asset.id, entityLabel: asset.originalName, after: { fixedFrom: id, ...parsed.data } };
+    return { asset, report: await this.mediaService.logoReport(asset.id) };
   }
 
   @Patch(':id')

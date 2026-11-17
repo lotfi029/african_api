@@ -14,8 +14,9 @@ import { Meeting } from '../database/entities/meeting.entity.js';
 import { BeneficiaryPost } from '../database/entities/beneficiary-post.entity.js';
 import { BodyMember } from '../database/entities/body-member.entity.js';
 import { Partner } from '../database/entities/partner.entity.js';
+import { LibraryDocument } from '../database/entities/library-document.entity.js';
 
-const PREVIEW_COLLECTIONS: readonly PreviewCollection[] = ['posts', 'library_items', 'meetings', 'beneficiary_posts', 'body_members', 'partners'];
+const PREVIEW_COLLECTIONS: readonly PreviewCollection[] = ['posts', 'library_items', 'meetings', 'beneficiary_posts', 'body_members', 'partners', 'library_documents'];
 
 function isPreviewCollection(value: string): value is PreviewCollection {
   return (PREVIEW_COLLECTIONS as readonly string[]).includes(value);
@@ -44,6 +45,7 @@ export class PreviewController {
     @InjectRepository(BeneficiaryPost) private readonly beneficiaryRepo: Repository<BeneficiaryPost>,
     @InjectRepository(BodyMember) private readonly memberRepo: Repository<BodyMember>,
     @InjectRepository(Partner) private readonly partnerRepo: Repository<Partner>,
+    @InjectRepository(LibraryDocument) private readonly libraryDocumentRepo: Repository<LibraryDocument>,
   ) {}
 
   @ApiQuery({ name: 'collection', required: true, type: String, enum: PREVIEW_COLLECTIONS as unknown as string[] })
@@ -83,6 +85,8 @@ export class PreviewController {
         return this.memberRepo.exists({ where: { id } });
       case 'partners':
         return this.partnerRepo.exists({ where: { id } });
+      case 'library_documents':
+        return this.libraryDocumentRepo.exists({ where: { id } });
     }
   }
 }

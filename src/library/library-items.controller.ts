@@ -30,6 +30,16 @@ const TYPE_SOURCE_MATRIX: Record<Exclude<LibraryItemType, 'image'>, ProviderSour
   podcast: ['spotify', 'soundcloud', 'youtube', 'link'],
 };
 
+/**
+ * Whether a re-sent `sourceUrl` differs from what is stored. The stored value
+ * is the resolver's canonical form, so the raw paste is compared trimmed;
+ * an empty value against a stored link is a change (clearing it).
+ */
+export function sourceChanged(sent: string | null, current: Pick<LibraryItem, 'sourceUrl'>): boolean {
+  const next = (sent ?? '').trim();
+  return next !== (current.sourceUrl ?? '').trim();
+}
+
 const BaseLibraryItemsController = CrudController<LibraryItem>({
   path: 'admin/library',
   entity: LibraryItem,
@@ -192,8 +202,13 @@ export class LibraryItemsController extends BaseLibraryItemsController {
     const slug = await generateUniqueSlug(this.repo, dto.titleEn, dto.titleAr, `${dto.type}-${Date.now()}`);
     const patch: Record<string, unknown> = { ...dto, slug, createdBy: req.user!.id };
 
-    if (dto.type !== 'image' && dto.sourceUrl) {
-      Object.assign(patch, await this.resolveSource(dto.sourceUrl, dto.type, req.user!.id, dto.titleAr));
+    if (dto.type === 'image') {
+      // Images are uploads, not provider links: a pasted URL means nothing here.
+      patch.sourceUrl = null;
+    } else if (dto.sourceUrl) {
+      // Library redesign: a cover the editor picked is kept — the provider's
+      // artwork only fills an empty one.
+      Object.assign(patch, await this.resolveSource(dto.sourceUrl, dto.type, req.user!.id, dto.titleAr, !!dto.coverAssetId));
     }
     patch.searchText = buildLibrarySearchText(patch as Parameters<typeof buildLibrarySearchText>[0]);
 
@@ -216,8 +231,20 @@ export class LibraryItemsController extends BaseLibraryItemsController {
     const patch: Record<string, unknown> = { ...dto };
     const effectiveType = dto.type ?? current.type;
 
-    if (dto.sourceUrl !== undefined && effectiveType !== 'image') {
-      Object.assign(patch, await this.resolveSource(dto.sourceUrl, effectiveType, req.user!.id, dto.titleAr ?? current.titleAr));
+    if (effectiveType === 'image') {
+      if (dto.sourceUrl !== undefined) patch.sourceUrl = null;
+    } else if (dto.sourceUrl !== undefined && sourceChanged(dto.sourceUrl, current)) {
+      // Library redesign — the scan's worst bug: the admin form re-sends
+      // `sourceUrl` on every save, which used to re-resolve the provider,
+      // re-download its artwork, overwrite the editor's cover and orphan a
+      // media asset each time (and fail the save whenever the provider was
+      // down). Now only a link that actually changed is resolved, and its
+      // artwork only fills an empty cover.
+      const keepCover = (dto.coverAssetId !== undefined ? dto.coverAssetId : current.coverAssetId) !== null;
+      Object.assign(patch, await this.resolveSource(dto.sourceUrl, effectiveType, req.user!.id, dto.titleAr ?? current.titleAr, keepCover));
+    } else if (dto.sourceUrl !== undefined) {
+      // Same link as stored: leave the resolved fields exactly as they are.
+      delete patch.sourceUrl;
     }
 
     // Doc 49: a sort/unpublish-only PATCH changes no searchable text — and
@@ -238,6 +265,8 @@ export class LibraryItemsController extends BaseLibraryItemsController {
     // B1-5: used only as a fallback alt text for a resolver-downloaded
     // cover when oEmbed reports no title of its own — see below.
     fallbackTitleAr: string,
+    /** The item already has (or is being given) a cover: don't download the provider's. */
+    keepCover = false,
   ): Promise<Partial<LibraryItem>> {
     if (!sourceUrl) return {};
 
@@ -273,7 +302,7 @@ export class LibraryItemsController extends BaseLibraryItemsController {
       providerTitle: resolution.oembed?.title ?? null,
     };
 
-    if (resolution.oembed?.artworkUrl) {
+    if (resolution.oembed?.artworkUrl && !keepCover) {
       // B1-5: oEmbed reporting no title used to leave altAr null on a cover
       // the editor never explicitly chose — assertAltTextReady
       // (crud.factory.ts) then rejected the *entire* create/update, naming

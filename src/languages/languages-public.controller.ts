@@ -10,6 +10,7 @@ import { Language } from '../database/entities/language.entity.js';
 import { LibraryItem } from '../database/entities/library-item.entity.js';
 import { toPublicLanguage, type PublicLanguage } from '../home/public-home.js';
 import { loadLibraryCounts } from './library-counts.js';
+import { LibraryDocument } from '../database/entities/library-document.entity.js';
 
 /**
  * The language gateway list (`?p=...` in the prototype) — read side of
@@ -34,6 +35,7 @@ export class LanguagesPublicController {
   constructor(
     @InjectRepository(Language) private readonly repo: Repository<Language>,
     @InjectRepository(LibraryItem) private readonly libraryRepo: Repository<LibraryItem>,
+    @InjectRepository(LibraryDocument) private readonly libraryDocumentRepo: Repository<LibraryDocument>,
   ) {}
 
   @Public()
@@ -51,7 +53,7 @@ export class LanguagesPublicController {
     // writes through the `languages` tag.
     const [languages, counts] = await Promise.all([
       this.repo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
-      loadLibraryCounts(this.libraryRepo),
+      loadLibraryCounts(this.libraryRepo, this.libraryDocumentRepo),
     ]);
     return languages.map((l) => toPublicLanguage(l, counts.get(l.code)));
   }

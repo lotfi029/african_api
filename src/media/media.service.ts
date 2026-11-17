@@ -2,13 +2,14 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileTypeFromBuffer } from 'file-type';
 import { MediaAsset, type MediaAssetKind } from '../database/entities/media-asset.entity.js';
 import { MediaVariant } from '../database/entities/media-variant.entity.js';
 import { MAX_INPUT_PIXELS, generateWebpVariants, sanitizeImageOriginal, type ImagePipelineResult, type SanitizedImage } from './image-pipeline.js';
 import { runImageJob } from './image-queue.js';
+import { checkLogo, fixLogo, type LogoFixOptions, type LogoReport } from './logo-check.js';
 import { ENV } from '../config/env.tokens.js';
 import type { Env } from '../config/env.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
@@ -371,6 +372,44 @@ export class MediaService {
       ErrorCode.VALIDATION_FAILED,
       `Image is too large to process (over the ${MAX_INPUT_PIXELS / 1_000_000}-megapixel limit) — please downscale it and try again.`,
     );
+  }
+
+  /**
+   * Partner logo checks (library & partners redesign): the stored original's
+   * format, size, dimensions, ratio, background, margins, colours and
+   * lightness — see logo-check.ts. 409 for a PDF; 404 if the file is gone.
+   */
+  async logoReport(id: string): Promise<LogoReport> {
+    const asset = await this.findById(id);
+    const buffer = await this.readImageOriginal(asset);
+    return runImageJob(() => checkLogo(buffer, { mimeType: asset.mimeType, sizeBytes: Number(asset.sizeBytes) }));
+  }
+
+  /**
+   * A fixed copy of a logo (background removed and/or trimmed), saved as a
+   * new PNG asset with the original's alt text. The original is untouched —
+   * it may be used elsewhere — and the editor chooses which to keep.
+   */
+  async fixLogoAsset(id: string, opts: LogoFixOptions, uploadedBy: string): Promise<MediaAsset> {
+    const asset = await this.findById(id);
+    const buffer = await this.readImageOriginal(asset);
+    const fixed = await runImageJob(() => fixLogo(buffer, opts));
+    const base = asset.originalName.replace(/\.[^.]+$/, '');
+    const { asset: created } = await this.upload(fixed, `${base}-logo.png`, uploadedBy, asset.altAr);
+    if (asset.altEn && !created.altEn) return this.setAltText(created.id, created.altAr ?? asset.altAr ?? '', asset.altEn);
+    return created;
+  }
+
+  private async readImageOriginal(asset: MediaAsset): Promise<Buffer> {
+    if (asset.kind !== 'image') {
+      throw new ProblemException(409, ErrorCode.VALIDATION_FAILED, 'Only an image can be checked as a logo', { field: 'logoAssetId' });
+    }
+    try {
+      return await readFile(path.join(this.env.STORAGE_ROOT, asset.storageKey));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new ProblemException(404, ErrorCode.NOT_FOUND, 'The image file is missing on disk');
+      throw err;
+    }
   }
 
   async findByPublicId(publicId: string): Promise<MediaAsset | null> {

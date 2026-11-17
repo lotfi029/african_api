@@ -168,7 +168,7 @@ export class HomeService {
       this.channelsRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
       this.languagesRepo.find({ where: { isPublished: true }, order: { sortOrder: 'ASC' } }),
       // docs/41 §2: the home page's language strip reads its languages from here.
-      loadLibraryCounts(this.libraryRepo),
+      loadLibraryCounts(this.libraryRepo, this.libraryDocumentRepo),
       this.libraryRepo
         .createQueryBuilder('i')
         .select('i.type', 'type')

@@ -38,6 +38,9 @@ export const createPartnerSchema = z
     bodyEn: optionalText(20_000),
     logoAssetId: z.string().nullable().optional(),
     url: partnerUrl,
+    // Migration 024: the partners page group and the partnership's year.
+    type: z.enum(['implementation', 'supporter', 'award']).optional(),
+    year: z.number().int().min(1900).max(2100).nullable().optional(),
     isPublished: z.boolean().optional(),
     sortOrder: z.number().int().optional(),
     // Doc 51 §3.1: placement — the landing page section and the partners page.

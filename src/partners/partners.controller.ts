@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { Body, Controller, HttpCode, Param, Patch, Post as HttpPost, Req } from '@nestjs/common';
-import type { EntityManager } from 'typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository, type EntityManager } from 'typeorm';
+import { CacheService } from '../cache/cache.service.js';
+import { MediaService } from '../media/media.service.js';
 import { CrudController, assertAltTextReady } from '../common/crud/crud.factory.js';
 import { batchSortUpdate } from '../common/crud/batch-sort-update.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
@@ -61,8 +64,32 @@ const BasePartnersController = CrudController<Partner>({
  * page's own order. `sort_order` (the kernel's `POST /reorder`) orders the
  * partners page; `home_sort_order` (`POST /home-order`) orders /home.
  */
+/**
+ * Library & partners redesign: a new or replaced logo must pass the hard
+ * logo rules (logo-check.ts — file size, dimensions, ratio). Only checked
+ * when the logo changes, so partners saved before the rules keep saving.
+ */
+async function assertLogoAcceptable(media: MediaService, logoAssetId: string | null | undefined): Promise<void> {
+  if (!logoAssetId) return;
+  const report = await media.logoReport(logoAssetId);
+  if (report.canSave) return;
+  const failed = report.checks.filter((c) => c.status === 'fail').map((c) => c.key);
+  throw new ProblemException(422, ErrorCode.VALIDATION_FAILED, `The logo does not meet the logo rules: ${failed.join(', ')}`, {
+    field: 'logoAssetId',
+  });
+}
+
 @Controller('admin/partners')
 export class PartnersController extends BasePartnersController {
+  constructor(
+    @InjectRepository(Partner) repo: Repository<Partner>,
+    cache: CacheService,
+    @InjectDataSource() dataSource: DataSource,
+    private readonly media: MediaService,
+  ) {
+    super(repo, cache, dataSource);
+  }
+
   /**
    * The slug comes from the English name only. With none, the partner
    * gets `partner-<id>` — the same placeholder migration 015 gives existing
@@ -79,6 +106,7 @@ export class PartnersController extends BasePartnersController {
     // When the flag is omitted it follows the logo: on the landing page only
     // if there is one. The doc 52 form always sends it.
     const dto = (input.showOnHome === undefined ? { ...input, showOnHome: Boolean(input.logoAssetId) } : input) as CreatePartnerDto;
+    await assertLogoAcceptable(this.media, dto.logoAssetId);
     if (slugBase(dto.nameEn, null)) {
       const slug = await generateUniqueSlug(this.repo, dto.nameEn, null, '', RESERVED_PARTNER_SLUGS, 191);
       return super.create({ ...dto, slug } as unknown as CreatePartnerDto, req);
@@ -111,6 +139,10 @@ export class PartnersController extends BasePartnersController {
       if (existing && existing.id !== id) {
         throw new ProblemException(409, ErrorCode.SLUG_TAKEN, 'That slug is already in use');
       }
+    }
+    if (dto.logoAssetId) {
+      const current = await this.findOrNotFound(id);
+      if (current.logoAssetId !== dto.logoAssetId) await assertLogoAcceptable(this.media, dto.logoAssetId);
     }
     return super.update(id, dto, req);
   }

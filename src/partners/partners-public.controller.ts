@@ -104,9 +104,12 @@ export class PartnersPublicController {
       req.skipCacheWrite = true;
       return { ...intro, data: [], total: await this.repo.count({ where }), page, limit };
     }
+    // Migration 024: listed group by group (the enum's own order —
+    // implementation, supporter, award), each in the editor's order, so a
+    // page of results always arrives with its groups already contiguous.
     const [data, total] = await this.repo.findAndCount({
       where,
-      order: { sortOrder: 'ASC', id: 'ASC' },
+      order: { type: 'ASC', sortOrder: 'ASC', id: 'ASC' },
       relations: { logoAsset: true },
       skip: offset,
       take: limit,
