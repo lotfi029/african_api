@@ -1323,6 +1323,32 @@ async function uploadAltImage() {
   return asset;
 }
 
+/**
+ * Library & partners redesign: a partner logo must pass the logo rules
+ * (src/media/logo-check.ts — at least 400px on its long side), so the 1x1
+ * TINY_PNG no longer works as one. A 600x300 transparent PNG with a solid
+ * mark; the random colour keeps the bytes unique (see uniquePng above).
+ */
+async function logoPng() {
+  const c = () => Math.floor(Math.random() * 200);
+  const mark = await sharp({ create: { width: 560, height: 260, channels: 4, background: { r: c(), g: c(), b: c(), alpha: 1 } } }).png().toBuffer();
+  return sharp({ create: { width: 600, height: 300, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([{ input: mark, left: 20, top: 20 }])
+    .png()
+    .toBuffer();
+}
+
+/** A logo-sized image without alt text. */
+const uploadBareLogo = async () => uploadBuffer(await logoPng(), `smoke-logo-${Date.now()}.png`, 'image/png');
+
+/** A logo-sized image with Arabic alt text, ready to put on a partner. */
+async function uploadLogoImage() {
+  const asset = await uploadBareLogo();
+  const patched = await api('PATCH', `/admin/media/${asset.id}`, { body: { altAr: 'صورة اختبار' } });
+  assert(patched.status === 200, `alt text patch failed: ${patched.status}`);
+  return asset;
+}
+
 const filesUrl = (publicId, qs = '') => `http://localhost:${PORT}/files/${publicId}${qs}`;
 const uniqueTitle = (label) => `${label} ${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
@@ -3562,7 +3588,7 @@ const homePartners = () => fetch(`${BASE}/home`).then((r) => r.json());
 
 test('doc 51 §3.1: the placement matrix — published × show_on_home × show_on_page across /home, /partners and /partners/:slug', async () => {
   await withPartners(async (make) => {
-    const logo = await uploadAltImage();
+    const logo = await uploadLogoImage();
     const states = [
       { key: 'both', isPublished: true, showOnHome: true, showOnPage: true, home: true, page: true, detail: 200 },
       { key: 'home', isPublished: true, showOnHome: true, showOnPage: false, home: true, page: false, detail: 200 },
@@ -3650,7 +3676,7 @@ test('doc 51 §3.3 (D5): a logo is required to publish a partner shown on the la
     assert(pageOnly.status === 201, `published, page only, no logo is fine, got ${pageOnly.status}`);
     const toHome = await api('PATCH', `/admin/partners/${pageOnly.body.id}`, { body: { showOnHome: true } });
     assert(toHome.status === 409 && toHome.body.code === 'PUBLISH_BLOCKED', `turning showOnHome on without a logo must be 409, got ${toHome.status}`);
-    const bare = await uploadTinyPng();
+    const bare = await uploadBareLogo();
     const noAlt = await api('PATCH', `/admin/partners/${pageOnly.body.id}`, { body: { logoAssetId: bare.id } });
     assert(noAlt.status === 409 && noAlt.body.code === 'ALT_TEXT_REQUIRED', `a logo without alt text must be refused, got ${noAlt.status}`);
     const draft = await make({ nameEn: uniqueName('Draft no logo'), isPublished: false, showOnHome: true });
@@ -3663,6 +3689,41 @@ test('doc 51 §3.3 (D5): a logo is required to publish a partner shown on the la
     assert(legacy.status === 201 && legacy.body.showOnHome === false, `omitted showOnHome with no logo must be 201 and off the landing page, got ${legacy.status} ${legacy.body.showOnHome}`);
     const legacyEdit = await api('PATCH', `/admin/partners/${legacy.body.id}`, { body: { nameAr: 'شريك بلا شعار — تعديل', briefAr: 'نبذة' } });
     assert(legacyEdit.status === 200, `editing it without the flag must pass, got ${legacyEdit.status} ${JSON.stringify(legacyEdit.body)}`);
+  });
+});
+
+// Library & partners redesign: the logo rules (src/media/logo-check.ts).
+test('partner logos: logo-check reports the rules, logo-fix trims/removes a background, a failing logo is refused', async () => {
+  // A white-background logo with wide margins: allowed, with two warnings and both fixes on offer.
+  const white = await sharp({ create: { width: 800, height: 400, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 1 } } })
+    .composite([{ input: await sharp({ create: { width: 400, height: 140, channels: 4, background: { r: 48, g: 79, b: 80, alpha: 1 } } }).png().toBuffer(), left: 200, top: 130 }])
+    .png()
+    .toBuffer();
+  const asset = await uploadBuffer(white, `smoke-white-logo-${Date.now()}.png`, 'image/png');
+  const check = await api('GET', `/admin/media/${asset.id}/logo-check`);
+  assert(check.status === 200 && check.body.canSave === true, `logo-check: ${check.status} ${JSON.stringify(check.body)}`);
+  const status = (r, key) => r.checks.find((c) => c.key === key)?.status;
+  assert(status(check.body, 'background') === 'warn' && status(check.body, 'margin') === 'warn', `white background and margin must warn: ${JSON.stringify(check.body.checks)}`);
+  assert(check.body.fixes.trim && check.body.fixes.removeBackground, 'both fixes must be offered');
+
+  const fixed = await api('POST', `/admin/media/${asset.id}/logo-fix`, { body: { trim: true, removeBackground: true } });
+  assert(fixed.status === 201 && fixed.body.asset?.id && fixed.body.asset.id !== asset.id, `logo-fix: ${fixed.status} ${JSON.stringify(fixed.body)}`);
+  assert(status(fixed.body.report, 'background') === 'ok' && status(fixed.body.report, 'margin') === 'ok', `the fixed copy must pass: ${JSON.stringify(fixed.body.report.checks)}`);
+  const none = await api('POST', `/admin/media/${asset.id}/logo-fix`, { body: {} });
+  assert(none.status === 400, `logo-fix with no fix chosen must be 400, got ${none.status}`);
+
+  // A 1x1 image fails the dimensions rule: a partner cannot take it as its logo.
+  const tiny = await uploadAltImage();
+  const tinyCheck = await api('GET', `/admin/media/${tiny.id}/logo-check`);
+  assert(tinyCheck.body.canSave === false && status(tinyCheck.body, 'dimensions') === 'fail', `a 1x1 logo must fail dimensions: ${JSON.stringify(tinyCheck.body)}`);
+  await withPartners(async (make) => {
+    const refused = await make({ nameEn: uniqueName('Tiny logo'), logoAssetId: tiny.id, showOnHome: false });
+    assert(refused.status === 422 && refused.body.field === 'logoAssetId', `a failing logo must be 422 on logoAssetId, got ${refused.status} ${JSON.stringify(refused.body)}`);
+    const ok = await make({ nameEn: uniqueName('Grouped'), type: 'award', year: 2024, showOnHome: false });
+    assert(ok.status === 201 && ok.body.type === 'award' && ok.body.year === 2024, `type and year must be stored, got ${ok.status} ${JSON.stringify(ok.body)}`);
+    const page = await api('GET', '/partners?limit=48');
+    const mine = page.body.data.find((p) => p.slug === ok.body.slug);
+    assert(mine?.type === 'award' && mine.year === 2024, `GET /partners must carry type and year: ${JSON.stringify(mine)}`);
   });
 });
 
@@ -3706,7 +3767,7 @@ test('doc 51 §3.4: /partners/:slug — body rendered and sanitised, prev/next o
 test('doc 51 §3.3/§3.5: POST /admin/partners/home-order reorders /home (purged), the home limit caps it, settings round-trip', async () => {
   const before = (await api('GET', '/admin/settings')).body;
   await withPartners(async (make) => {
-    const logo = await uploadAltImage();
+    const logo = await uploadLogoImage();
     const a = await make({ nameEn: uniqueName('Home A'), logoAssetId: logo.id, homeSortOrder: -20 });
     const b = await make({ nameEn: uniqueName('Home B'), logoAssetId: logo.id, homeSortOrder: -10 });
     assert(a.status === 201 && b.status === 201, 'create failed');
@@ -3755,7 +3816,7 @@ test('doc 51 §3.3/§3.5: POST /admin/partners/home-order reorders /home (purged
 
 test('doc 51 §3: editing a logo\'s alt text in the media library purges /partners', async () => {
   await withPartners(async (make) => {
-    const logo = await uploadAltImage();
+    const logo = await uploadLogoImage();
     const p = await make({ nameEn: uniqueName('Alt'), logoAssetId: logo.id, showOnHome: false });
     assert(p.status === 201, `create failed: ${p.status}`);
     const first = await fetch(`${BASE}/partners/${p.body.slug}?lang=ar`).then((r) => r.json());
