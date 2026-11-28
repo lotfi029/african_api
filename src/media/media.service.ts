@@ -508,9 +508,11 @@ export class MediaService {
     const memoised = this.cache.getMemo(key);
     if (memoised !== undefined) return memoised;
 
+    const since = this.cache.mark();
     const isPublic = await this.queryIsPubliclyReadable(assetId);
     // AFRICA-PERF-2.3: under its own tag; purging any owner tag still drops it (cache.service.ts).
-    this.cache.setMemo(key, isPublic, [ASSET_PUBLISH_TAG]);
+    // `since`: an unpublish that lands during the query must not be undone by this write.
+    this.cache.setMemo(key, isPublic, [ASSET_PUBLISH_TAG], undefined, since);
     return isPublic;
   }
 

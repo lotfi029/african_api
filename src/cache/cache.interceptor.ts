@@ -63,7 +63,7 @@ export class CacheInterceptor implements NestInterceptor {
    * would; an error reaches every waiter, and the entry is gone by then so the
    * next request tries again (errors are never cached).
    */
-  private readonly inflight = new Map<string, Observable<unknown>>();
+  private readonly inflight = new Map<string, { shared: Observable<unknown>; since: number }>();
 
   constructor(
     private readonly cache: CacheService,
@@ -122,10 +122,15 @@ export class CacheInterceptor implements NestInterceptor {
       return of(cached);
     }
 
-    let shared = this.inflight.get(key);
-    if (!shared) {
-      const tags = this.reflector.get<string[]>(CACHE_TAGS_KEY, context.getHandler()) ?? [];
-      shared = next.handle().pipe(
+    const tags = this.reflector.get<string[]>(CACHE_TAGS_KEY, context.getHandler()) ?? [];
+    let flight = this.inflight.get(key);
+    // Nov 2026 review: a run that started before a purge of its tags may hold
+    // the old rows — don't join it; start a fresh one (and its result is not
+    // cached either, see `since` below).
+    if (flight && this.cache.purgedSince(tags, flight.since)) flight = undefined;
+    if (!flight) {
+      const since = this.cache.mark();
+      const shared: Observable<unknown> = next.handle().pipe(
         tap((data) => {
           // 30-backend-finishing-prompt.md §2.3: a handler sets this when the
           // *particular* response isn't worth caching even though the route
@@ -137,15 +142,19 @@ export class CacheInterceptor implements NestInterceptor {
           // *read* can never serve one searcher's results back to another —
           // this only stops the *write*. (`req` is the leader's: only it ran the handler.)
           if (req.skipCacheWrite) return;
-          this.cache.set(key, data, tags);
+          this.cache.set(key, data, tags, undefined, since);
         }),
-        finalize(() => this.inflight.delete(key)),
+        // Only remove our own entry: a newer run may have replaced it.
+        finalize(() => {
+          if (this.inflight.get(key)?.shared === shared) this.inflight.delete(key);
+        }),
         shareReplay({ bufferSize: 1, refCount: false }),
       );
-      this.inflight.set(key, shared);
+      flight = { shared, since };
+      this.inflight.set(key, flight);
     }
     // Headers belong to each response, so every waiter sets its own.
-    return shared.pipe(tap(() => setCacheHeaders()));
+    return flight.shared.pipe(tap(() => setCacheHeaders()));
   }
 
   /**

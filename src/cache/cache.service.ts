@@ -84,6 +84,17 @@ export class CacheService {
   private hits = 0;
   private misses = 0;
   private readonly startedAt = Date.now();
+  /**
+   * Nov 2026 review: a read that started before a purge must not be cached
+   * after it. A request misses, reads the old rows, an admin save purges the
+   * tag (nothing cached yet, so nothing to drop), then the request caches the
+   * old rows for a full TTL. Every purge takes the next number; `set`/`setMemo`
+   * with `since` skip the write when one of their tags was purged after it.
+   * The map holds one number per tag name ever purged — a small fixed set.
+   */
+  private purgeSeq = 0;
+  private clearedAt = 0;
+  private readonly tagPurgedAt = new Map<string, number>();
 
   constructor(@Inject(ENV) env: Env) {
     this.cache = new LRUCache<string, CacheEntry>({
@@ -117,8 +128,24 @@ export class CacheService {
     return entry.value as T;
   }
 
-  /** `ttlMs` overrides CACHE_TTL_SECONDS for this entry only (doc 45 §B3's ten-minute integrity report). */
-  set<T>(key: string, value: T, tags: string[] = [], ttlMs?: number): void {
+  /** Take this before reading the data you will cache, and pass it to `set`/`setMemo` as `since`. */
+  mark(): number {
+    return this.purgeSeq;
+  }
+
+  /** True when `clear()` ran, or any of `tags` was purged, after `mark()` returned `since`. */
+  purgedSince(tags: readonly string[], since: number): boolean {
+    if (this.clearedAt > since) return true;
+    return tags.some((tag) => (this.tagPurgedAt.get(tag) ?? 0) > since);
+  }
+
+  /**
+   * `ttlMs` overrides CACHE_TTL_SECONDS for this entry only (doc 45 §B3's
+   * ten-minute integrity report). `since` (from `mark()`) skips the write if
+   * the data may predate a purge of one of `tags`.
+   */
+  set<T>(key: string, value: T, tags: string[] = [], ttlMs?: number, since?: number): void {
+    if (since !== undefined && this.purgedSince(tags, since)) return;
     // Replacing an existing entry: drop its old tag associations first so a
     // key never lingers in a tag's index under a tag it no longer carries.
     const existing = this.cache.peek(key);
@@ -139,7 +166,8 @@ export class CacheService {
   }
 
   /** Same write contract as `set()`, against the memo store; `ttlMs` overrides CACHE_TTL_SECONDS for this entry. */
-  setMemo<T = boolean>(key: string, value: T, tags: string[] = [], ttlMs?: number): void {
+  setMemo<T = boolean>(key: string, value: T, tags: string[] = [], ttlMs?: number, since?: number): void {
+    if (since !== undefined && this.purgedSince(tags, since)) return;
     const existing = this.memoCache.peek(key);
     if (existing) this.untagKey(key, existing.tags);
 
@@ -159,6 +187,8 @@ export class CacheService {
   purgeTag(tag: string, opts: { keepAssetPublish?: boolean } = {}): number {
     // AFRICA-PERF-2.3: see asset-publish-tags.ts.
     if (!opts.keepAssetPublish && ASSET_OWNER_TAGS.includes(tag)) this.purgeTag(ASSET_PUBLISH_TAG);
+    // Recorded even when nothing carries the tag yet — that is the race.
+    this.tagPurgedAt.set(tag, ++this.purgeSeq);
     const keys = this.tagIndex.get(tag);
     if (!keys) return 0;
     let purged = 0;
@@ -171,6 +201,7 @@ export class CacheService {
   }
 
   clear(): void {
+    this.clearedAt = ++this.purgeSeq;
     this.cache.clear();
     this.memoCache.clear();
     this.tagIndex.clear();
