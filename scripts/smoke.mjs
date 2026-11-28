@@ -1412,8 +1412,11 @@ test('M1/5.2: a locked-out account can recover via password reset', async () => 
       // per-email rate limit (a *separate* mechanism from the 10-failure
       // lockout, checkEmailRateLimit), which would make this take minutes
       // to run. Migration 025: the lockout is failed_logins within the
-      // window of last_failed_login_at; it never sets is_locked.
-      await conn.query('UPDATE users SET is_locked = 0, failed_logins = 10, last_failed_login_at = NOW(3) WHERE email = ?', [EMAIL]);
+      // window of last_failed_login_at; it never sets is_locked. The time
+      // goes through mysql2 like the app's own write, not SQL NOW(): with no
+      // connection timezone set, a database clock in another zone would put
+      // it hours away from what the app reads back.
+      await conn.query('UPDATE users SET is_locked = 0, failed_logins = 10, last_failed_login_at = ? WHERE email = ?', [new Date(), EMAIL]);
 
       const lockedLogin = await fetch(`${BASE}/admin/auth/login`, {
         method: 'POST',
