@@ -109,9 +109,18 @@ export class CacheInterceptor implements NestInterceptor {
     // (HttpExceptionFilter additionally sets Cache-Control: no-store on
     // every >=400 response as a second, route-independent backstop.)
     const res = context.switchToHttp().getResponse<Response>();
+    // Nov 2026 review:
+    // - stale-while-revalidate was 10x the TTL, so after an admin edit a
+    //   browser could keep showing the old list for ~11 minutes while another
+    //   device already showed the new one. The tag purge keeps the server
+    //   fresh; one TTL of staleness is enough to hide a slow revalidation.
+    // - res.vary() appends; setHeader('Vary') replaced the `Vary: Origin`
+    //   that the CORS middleware had set, so a shared cache could hand one
+    //   origin's Access-Control-Allow-Origin to another.
     const setCacheHeaders = () => {
-      res.setHeader('Cache-Control', `public, max-age=${this.env.CACHE_TTL_SECONDS}, stale-while-revalidate=${this.env.CACHE_TTL_SECONDS * 10}`);
-      res.setHeader('Vary', 'Accept-Language');
+      const ttl = this.env.CACHE_TTL_SECONDS;
+      res.setHeader('Cache-Control', `public, max-age=${ttl}, stale-while-revalidate=${ttl}`);
+      res.vary('Accept-Language');
     };
 
     const keyParams = cacheKeyParams(this.reflector, context);

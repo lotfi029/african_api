@@ -59,8 +59,12 @@ const BaseLibraryItemsController = CrudController<LibraryItem>({
   // (docs/41 §2), which change whenever an item is (un)published.
   extraPurgeTags: ['home', 'library', 'languages'],
   label: (i) => i.titleAr,
-  // I-7: matches library-public.controller.ts's `GET library/items/:slug`.
-  redirectFrom: (i) => (i.slug ? `/library/items/${i.slug}` : null),
+  // I-7: the redirect is keyed on the *web* page path (african_web
+  // app.routes.ts `library/item/:slug`, looked up by its SSR server without
+  // the locale prefix), not the API route `library/items/:slug` — keyed on
+  // the API route it never matched a visitor's URL. Migration 026 rewrites
+  // rows saved in the old form.
+  redirectFrom: (i) => (i.slug ? `/library/item/${i.slug}` : null),
   publishRules: assertLibraryItemPublishable,
   // Nov 2026 review: `create` never runs publishRules (same as posts, doc 49),
   // so an item created straight into the published state had no cover or no

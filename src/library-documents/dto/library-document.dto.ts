@@ -9,6 +9,16 @@ export const linkSchema = z
     message: 'Must be an http(s) URL or a path starting with "/"',
   });
 
+/**
+ * A pasted link to one of our own uploads (`/files/<id>`) is refused: no
+ * library row owns that asset, so /files serves it only to a signed-in admin
+ * and every visitor gets 404 (the Nov 2026 "opens on desktop, not found on
+ * the phone" report). The file has to be attached as the document's file.
+ */
+const externalUrlSchema = linkSchema.refine((v) => !/^\/files\//i.test(v), {
+  message: 'Attach the uploaded file as the document file instead of linking to /files/…',
+});
+
 export const createLibraryDocumentSchema = z
   .object({
     type: z.enum(['book', 'file']),
@@ -21,7 +31,7 @@ export const createLibraryDocumentSchema = z
     languageCode: z.string().min(2).max(5).nullable().optional(),
     coverAssetId: z.string().nullable().optional(),
     fileAssetId: z.string().nullable().optional(),
-    externalUrl: linkSchema.nullable().optional(),
+    externalUrl: externalUrlSchema.nullable().optional(),
     isPublished: z.boolean().optional(),
     sortOrder: z.number().int().optional(),
   })
