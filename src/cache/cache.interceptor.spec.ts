@@ -9,9 +9,13 @@ import type { Env } from '../config/env.js';
 
 const env = { CACHE_TTL_SECONDS: 60, CACHE_MAX_ENTRIES: 100 } as Env;
 
-function request(path = '/api/v1/home') {
-  const headers: Record<string, string> = {};
-  const res = { setHeader: (k: string, v: string) => (headers[k] = v) };
+function request(path = '/api/v1/home', initial: Record<string, string> = {}) {
+  const headers: Record<string, string> = { ...initial };
+  const res = {
+    setHeader: (k: string, v: string) => (headers[k] = v),
+    // Express's res.vary(): appends to an existing Vary instead of replacing it.
+    vary: (field: string) => (headers['Vary'] = headers['Vary'] ? `${headers['Vary']}, ${field}` : field),
+  };
   const req = { method: 'GET', path, query: {} };
   const ctx = { getHandler: () => null, switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }) } as unknown as ExecutionContext;
   return { ctx, headers };
@@ -55,6 +59,20 @@ describe('CacheInterceptor and a purge during a read (Nov 2026 review)', () => {
     source.complete();
     await expect(p).resolves.toBe('ok');
     expect(cache.get('GET:/api/v1/home:')).toBe('ok');
+  });
+});
+
+describe('CacheInterceptor response headers (Nov 2026 review)', () => {
+  it('keeps the CORS Vary: Origin and caps stale-while-revalidate at the TTL', async () => {
+    const { interceptor } = setup();
+    const r = request('/api/v1/library/all', { Vary: 'Origin' });
+    const source = new Subject<unknown>();
+    const p = firstValueFrom(interceptor.intercept(r.ctx, { handle: () => source } as CallHandler));
+    source.next({ ok: 1 });
+    source.complete();
+    await p;
+    expect(r.headers['Vary']).toBe('Origin, Accept-Language');
+    expect(r.headers['Cache-Control']).toBe('public, max-age=60, stale-while-revalidate=60');
   });
 });
 

@@ -34,6 +34,9 @@ const BaseLibraryDocumentsController = CrudController<LibraryDocument>({
   // GET /languages counts books and files per language too.
   extraPurgeTags: ['home', 'library', 'languages'],
   label: (d) => d.titleAr,
+  // A renamed published book/file keeps its old link working: the web page
+  // is `library/doc/:slug` (african_web app.routes.ts), same as items above.
+  redirectFrom: (d) => (d.slug ? `/library/doc/${d.slug}` : null),
   publishRules: assertHasTarget,
   validate: (merged, _dto, ctx) => {
     if (ctx.publishing) assertHasTarget(merged);
