@@ -37,8 +37,10 @@ export class OrgChartController {
         where: { isPublished: true },
         order: { sortOrder: 'ASC', id: 'ASC' },
       }),
+      // Nov 2026 review: a member of an unpublished body is hidden everywhere
+      // else on the site, so here too.
       this.members.find({
-        where: { isPublished: true, orgPositionId: Not(IsNull()) },
+        where: { isPublished: true, orgPositionId: Not(IsNull()), body: { isPublished: true } },
         order: { sortOrder: 'ASC', id: 'ASC' },
       }),
     ]);

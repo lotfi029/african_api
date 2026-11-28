@@ -20,6 +20,8 @@ export class GovernanceBodiesController extends CrudController<GovernanceBody>({
   publishable: true,
   sortable: true,
   searchable: ['nameAr', 'nameEn'],
-  extraPurgeTags: ['governance', 'home'], // 4.2: this collection's counts are on /home now
+  // 4.2: this collection's counts are on /home now. org_chart: publishing a
+  // body shows or hides its members there, and deleting one cascades to them.
+  extraPurgeTags: ['governance', 'home', 'org_chart'],
   label: (b) => b.nameAr,
 }) {}

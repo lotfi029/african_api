@@ -527,13 +527,13 @@ export class MediaService {
       `SELECT EXISTS(
          SELECT 1 FROM library_items WHERE (cover_asset_id = ? OR file_asset_id = ?) AND is_published = 1
          UNION ALL SELECT 1 FROM documents WHERE asset_id = ? AND is_published = 1
-         UNION ALL SELECT 1 FROM meetings WHERE minutes_asset_id = ? AND is_published = 1
+         UNION ALL SELECT 1 FROM meetings m JOIN governance_bodies b ON b.id = m.body_id WHERE m.minutes_asset_id = ? AND m.is_published = 1 AND b.is_published = 1
          UNION ALL SELECT 1 FROM posts WHERE cover_asset_id = ? AND is_published = 1
          UNION ALL SELECT 1 FROM products WHERE image_asset_id = ? AND is_published = 1
          UNION ALL SELECT 1 FROM partners WHERE logo_asset_id = ? AND is_published = 1
-         UNION ALL SELECT 1 FROM body_members WHERE photo_asset_id = ? AND is_published = 1
+         UNION ALL SELECT 1 FROM body_members bm JOIN governance_bodies b ON b.id = bm.body_id WHERE bm.photo_asset_id = ? AND bm.is_published = 1 AND b.is_published = 1
          UNION ALL SELECT 1 FROM channels WHERE icon_asset_id = ? AND is_published = 1
-         UNION ALL SELECT 1 FROM meeting_attachments ma JOIN meetings m ON m.id = ma.meeting_id WHERE ma.asset_id = ? AND m.is_published = 1
+         UNION ALL SELECT 1 FROM meeting_attachments ma JOIN meetings m ON m.id = ma.meeting_id JOIN governance_bodies b ON b.id = m.body_id WHERE ma.asset_id = ? AND m.is_published = 1 AND b.is_published = 1
          UNION ALL SELECT 1 FROM beneficiary_posts WHERE cover_asset_id = ? AND is_published = 1
          UNION ALL SELECT 1 FROM beneficiary_post_attachments ba JOIN beneficiary_posts bp ON bp.id = ba.post_id WHERE ba.asset_id = ? AND bp.is_published = 1
          UNION ALL SELECT 1 FROM licences WHERE asset_id = ? AND is_published = 1
