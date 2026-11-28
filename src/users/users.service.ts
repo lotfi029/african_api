@@ -5,7 +5,7 @@ import { User, type UserRole } from '../database/entities/user.entity.js';
 import { ProblemException } from '../common/problem-details/problem.exception.js';
 import { ErrorCode } from '../common/problem-details/error-codes.js';
 import { toPublicUser, type PublicUser } from './public-user.js';
-import { revokeUserSessions } from '../auth/credentials.util.js';
+import { revokeOpenTokens, revokeUserSessions } from '../auth/credentials.util.js';
 
 /**
  * An unusable Argon2id-shaped hash. Real Argon2id verification against it
@@ -130,18 +130,32 @@ export class UsersService {
       }
 
       if (input.name !== undefined) target.name = input.name;
+      const emailChanged = input.email !== undefined && input.email !== target.email;
       if (input.email !== undefined) target.email = input.email;
 
       const wasLocking = input.isLocked === true && !target.isLocked;
+      const wasUnlocking = input.isLocked === false && target.isLocked;
       if (wasLocking && wouldRemoveAdminCover && (await this.usableAdminsBesides(manager, targetId)) === 0) {
         throw new ProblemException(409, ErrorCode.LAST_ADMIN, 'The last remaining admin cannot be locked');
       }
       if (input.isLocked !== undefined) target.isLocked = input.isLocked;
+      // Migration 025: an unlock starts the user with a clean failure count,
+      // so one typo straight after doesn't put them back in a lockout.
+      if (wasUnlocking) {
+        target.failedLogins = 0;
+        target.lastFailedLoginAt = null;
+      }
 
       const saved = await manager.save(target);
 
+      // A lock ends every session and every emailed invite or reset link — a
+      // locked user must not be able to set a new password and sign back in.
+      // A changed email kills links already sent to the old address.
       if (wasLocking) {
         await revokeUserSessions(manager, targetId);
+      }
+      if (wasLocking || emailChanged) {
+        await revokeOpenTokens(manager, targetId);
       }
 
       return { before, after: toPublicUser(saved) };

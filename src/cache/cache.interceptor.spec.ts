@@ -17,11 +17,46 @@ function request(path = '/api/v1/home') {
   return { ctx, headers };
 }
 
-function setup() {
+function setup(tags?: string[]) {
   const cache = new CacheService(env);
-  const reflector = { get: () => undefined } as unknown as Reflector;
+  const reflector = { get: () => tags } as unknown as Reflector;
   return { cache, interceptor: new CacheInterceptor(cache, reflector, env) };
 }
+
+describe('CacheInterceptor and a purge during a read (Nov 2026 review)', () => {
+  it('does not cache a result read before the purge, and later requests do not join that run', async () => {
+    const { interceptor, cache } = setup(['home']);
+    const stale = new Subject<unknown>();
+    const fresh = new Subject<unknown>();
+    const handle = vi.fn().mockReturnValueOnce(stale).mockReturnValueOnce(fresh);
+
+    const before = firstValueFrom(interceptor.intercept(request().ctx, { handle } as CallHandler));
+    cache.purgeTag('home'); // an admin save lands while the first read is in flight
+    const after = firstValueFrom(interceptor.intercept(request().ctx, { handle } as CallHandler));
+
+    stale.next('old');
+    stale.complete();
+    await expect(before).resolves.toBe('old');
+    expect(cache.get('GET:/api/v1/home:')).toBeUndefined();
+
+    fresh.next('new');
+    fresh.complete();
+    await expect(after).resolves.toBe('new');
+    expect(handle).toHaveBeenCalledTimes(2);
+    expect(cache.get('GET:/api/v1/home:')).toBe('new');
+  });
+
+  it('still caches when an unrelated tag is purged mid-read', async () => {
+    const { interceptor, cache } = setup(['home']);
+    const source = new Subject<unknown>();
+    const p = firstValueFrom(interceptor.intercept(request().ctx, { handle: () => source } as CallHandler));
+    cache.purgeTag('languages');
+    source.next('ok');
+    source.complete();
+    await expect(p).resolves.toBe('ok');
+    expect(cache.get('GET:/api/v1/home:')).toBe('ok');
+  });
+});
 
 describe('CacheInterceptor single-flight (AFRICA-PERF-2.3)', () => {
   it('runs the handler once for concurrent requests on one key; each response gets its own headers', async () => {

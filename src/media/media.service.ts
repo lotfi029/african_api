@@ -60,8 +60,8 @@ export interface ServedAsset {
 const SERVE_MEMO_TTL_MS = 10 * 60 * 1000;
 const servingTag = (assetId: string) => `asset:${assetId}`;
 
-/** One `?` per asset-id reference in the two ownership queries below (library_items counts twice). */
-const OWNER_QUERY_PARAMS = 14;
+/** One `?` per asset-id reference in the two ownership queries below (library_items and library_documents count twice). */
+const OWNER_QUERY_PARAMS = 17;
 
 // FR-F-02 governs (your decision) — 20 MB is the outer multipart body guard
 // (main.ts / multer limits); these are the real per-kind limits checked
@@ -508,9 +508,11 @@ export class MediaService {
     const memoised = this.cache.getMemo(key);
     if (memoised !== undefined) return memoised;
 
+    const since = this.cache.mark();
     const isPublic = await this.queryIsPubliclyReadable(assetId);
     // AFRICA-PERF-2.3: under its own tag; purging any owner tag still drops it (cache.service.ts).
-    this.cache.setMemo(key, isPublic, [ASSET_PUBLISH_TAG]);
+    // `since`: an unpublish that lands during the query must not be undone by this write.
+    this.cache.setMemo(key, isPublic, [ASSET_PUBLISH_TAG], undefined, since);
     return isPublic;
   }
 
@@ -525,17 +527,19 @@ export class MediaService {
       `SELECT EXISTS(
          SELECT 1 FROM library_items WHERE (cover_asset_id = ? OR file_asset_id = ?) AND is_published = 1
          UNION ALL SELECT 1 FROM documents WHERE asset_id = ? AND is_published = 1
-         UNION ALL SELECT 1 FROM meetings WHERE minutes_asset_id = ? AND is_published = 1
+         UNION ALL SELECT 1 FROM meetings m JOIN governance_bodies b ON b.id = m.body_id WHERE m.minutes_asset_id = ? AND m.is_published = 1 AND b.is_published = 1
          UNION ALL SELECT 1 FROM posts WHERE cover_asset_id = ? AND is_published = 1
          UNION ALL SELECT 1 FROM products WHERE image_asset_id = ? AND is_published = 1
          UNION ALL SELECT 1 FROM partners WHERE logo_asset_id = ? AND is_published = 1
-         UNION ALL SELECT 1 FROM body_members WHERE photo_asset_id = ? AND is_published = 1
+         UNION ALL SELECT 1 FROM body_members bm JOIN governance_bodies b ON b.id = bm.body_id WHERE bm.photo_asset_id = ? AND bm.is_published = 1 AND b.is_published = 1
          UNION ALL SELECT 1 FROM channels WHERE icon_asset_id = ? AND is_published = 1
-         UNION ALL SELECT 1 FROM meeting_attachments ma JOIN meetings m ON m.id = ma.meeting_id WHERE ma.asset_id = ? AND m.is_published = 1
+         UNION ALL SELECT 1 FROM meeting_attachments ma JOIN meetings m ON m.id = ma.meeting_id JOIN governance_bodies b ON b.id = m.body_id WHERE ma.asset_id = ? AND m.is_published = 1 AND b.is_published = 1
          UNION ALL SELECT 1 FROM beneficiary_posts WHERE cover_asset_id = ? AND is_published = 1
          UNION ALL SELECT 1 FROM beneficiary_post_attachments ba JOIN beneficiary_posts bp ON bp.id = ba.post_id WHERE ba.asset_id = ? AND bp.is_published = 1
          UNION ALL SELECT 1 FROM licences WHERE asset_id = ? AND is_published = 1
          UNION ALL SELECT 1 FROM site_settings WHERE intro_cover_asset_id = ?
+         UNION ALL SELECT 1 FROM library_documents WHERE (cover_asset_id = ? OR file_asset_id = ?) AND is_published = 1
+         UNION ALL SELECT 1 FROM governance_bodies WHERE cover_asset_id = ? AND is_published = 1
        ) AS isPublic`,
       Array<string>(OWNER_QUERY_PARAMS).fill(assetId),
     );
@@ -577,8 +581,9 @@ export class MediaService {
    * (trap 3) is the backstop this query exists to make unnecessary; the
    * global filter still maps it if some future write path bypasses this.
    *
-   * isPubliclyReadable() above lists the same thirteen owners — add an owner
-   * here, add it there too.
+   * isPubliclyReadable() above lists the same owners — add an owner here, add
+   * it there too (library_documents and governance_bodies were missing from
+   * both until the Nov 2026 review). OWNER_QUERY_PARAMS counts the `?`s.
    */
   async findUsages(assetId: string): Promise<AssetUsage[]> {
     const rows = await this.dataSource.query<AssetUsage[]>(
@@ -596,7 +601,9 @@ export class MediaService {
        UNION ALL SELECT 'beneficiary_post_attachments', bp.id, bp.title_ar
                         FROM beneficiary_post_attachments ba JOIN beneficiary_posts bp ON bp.id = ba.post_id WHERE ba.asset_id = ?
        UNION ALL SELECT 'licences',   id, title_ar FROM licences   WHERE asset_id = ?
-       UNION ALL SELECT 'site_settings', id, 'الواجهة والفيديو' FROM site_settings WHERE intro_cover_asset_id = ?`,
+       UNION ALL SELECT 'site_settings', id, 'الواجهة والفيديو' FROM site_settings WHERE intro_cover_asset_id = ?
+       UNION ALL SELECT 'library_documents', id, title_ar FROM library_documents WHERE cover_asset_id = ? OR file_asset_id = ?
+       UNION ALL SELECT 'governance_bodies', id, name_ar FROM governance_bodies WHERE cover_asset_id = ?`,
       Array<string>(OWNER_QUERY_PARAMS).fill(assetId),
     );
     return rows;

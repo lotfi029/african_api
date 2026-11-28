@@ -261,7 +261,8 @@ export class GovernanceController {
     // `?preview=` carries a token minted for this exact (collection, id).
     const meeting = await this.meetingRepo.findOne({
       where: { id },
-      relations: { minutesAsset: true },
+      // `body` for isMeetingVisible only: a meeting of an unpublished body is hidden.
+      relations: { minutesAsset: true, body: true },
     });
     if (!meeting || !this.isMeetingVisible(meeting, query)) throw new ProblemException(404, ErrorCode.NOT_FOUND, 'Not found');
 
@@ -324,8 +325,14 @@ export class GovernanceController {
     return !!token && verifyPreviewToken(this.env.APP_ENCRYPTION_KEY, 'body_members', member.id, token);
   }
 
+  /**
+   * A preview token unlocks an unpublished meeting, and a meeting of an
+   * unpublished body. Nov 2026 review: the body's flag was not checked, so a
+   * draft body's published meeting (and its minutes) was public by id, while
+   * the hub, the lists and the member pages all hid it.
+   */
   private isMeetingVisible(meeting: Meeting, query: Record<string, unknown>): boolean {
-    if (meeting.isPublished) return true;
+    if (meeting.isPublished && meeting.body?.isPublished) return true;
     const token = readString(query, 'preview');
     return !!token && verifyPreviewToken(this.env.APP_ENCRYPTION_KEY, 'meetings', meeting.id, token);
   }

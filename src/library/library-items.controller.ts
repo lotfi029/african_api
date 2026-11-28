@@ -61,23 +61,31 @@ const BaseLibraryItemsController = CrudController<LibraryItem>({
   label: (i) => i.titleAr,
   // I-7: matches library-public.controller.ts's `GET library/items/:slug`.
   redirectFrom: (i) => (i.slug ? `/library/items/${i.slug}` : null),
-  publishRules: (item) => {
-    if (item.type === 'image') {
-      if (!item.coverAssetId) {
-        throw new ProblemException(409, ErrorCode.PUBLISH_BLOCKED, 'A cover image is required before publishing', {
-          field: 'coverAssetId',
-        });
-      }
-      return;
-    }
-    // FR-L-09 / FR-M-06: every other type needs a fully resolved provider source.
-    if (!item.providerRef || !item.embedUrl) {
-      throw new ProblemException(409, ErrorCode.PUBLISH_BLOCKED, 'A resolved provider link is required before publishing', {
-        field: 'sourceUrl',
-      });
-    }
+  publishRules: assertLibraryItemPublishable,
+  // Nov 2026 review: `create` never runs publishRules (same as posts, doc 49),
+  // so an item created straight into the published state had no cover or no
+  // playable source. `update` is covered by the kernel's own publishRules call.
+  validate: (item, _dto, ctx) => {
+    if (ctx.isCreate && item.isPublished) assertLibraryItemPublishable(item);
   },
 });
+
+function assertLibraryItemPublishable(item: LibraryItem): void {
+  if (item.type === 'image') {
+    if (!item.coverAssetId) {
+      throw new ProblemException(409, ErrorCode.PUBLISH_BLOCKED, 'A cover image is required before publishing', {
+        field: 'coverAssetId',
+      });
+    }
+    return;
+  }
+  // FR-L-09 / FR-M-06: every other type needs a fully resolved provider source.
+  if (!item.providerRef || !item.embedUrl) {
+    throw new ProblemException(409, ErrorCode.PUBLISH_BLOCKED, 'A resolved provider link is required before publishing', {
+      field: 'sourceUrl',
+    });
+  }
+}
 
 @Controller('admin/library')
 export class LibraryItemsController extends BaseLibraryItemsController {

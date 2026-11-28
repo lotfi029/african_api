@@ -39,7 +39,9 @@ export async function generateUniqueSlug<E extends { id: string; slug: string }>
   titleAr: string | null | undefined,
   fallback: string,
   reserved: ReadonlySet<string> = new Set(),
-  maxLength = Number.POSITIVE_INFINITY,
+  // Nov 2026 review: every slug column is VARCHAR(191); with no limit, a
+  // 190-character title used twice became `…-2` (192) and a 500.
+  maxLength = 191,
 ): Promise<string> {
   const base = slugBase(titleEn, titleAr) || fallback;
   // AFRICA-FIX 1.3: the `-N` suffix must fit the column too; a 191-character

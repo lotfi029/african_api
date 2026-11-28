@@ -29,7 +29,10 @@ export class User {
   @Column({ type: 'enum', enum: ['admin', 'editor'] as UserRole[], default: 'editor' })
   role: UserRole;
 
-  /** set after repeated failed sign-ins */
+  /**
+   * Migration 025: set only by an admin. Emailed reset and invite links refuse
+   * a locked account. Failed sign-ins never set this — see `lastFailedLoginAt`.
+   */
   @Column({ name: 'is_locked', type: 'boolean', default: false })
   isLocked: boolean;
 
@@ -39,6 +42,14 @@ export class User {
 
   @Column({ name: 'failed_logins', type: 'smallint', unsigned: true, default: 0 })
   failedLogins: number;
+
+  /**
+   * Migration 025: the last failed sign-in. `failedLogins` counts failures in
+   * a rolling window from here; at the limit the account is refused sign-in
+   * until the window has passed (auth.service.ts `isLockedOut`).
+   */
+  @Column({ name: 'last_failed_login_at', type: 'datetime', precision: 3, nullable: true })
+  lastFailedLoginAt: Date | null;
 
   @Column({ name: 'last_login_at', type: 'datetime', precision: 3, nullable: true })
   lastLoginAt: Date | null;

@@ -18,8 +18,16 @@ export function extractVariables(text: string): string[] {
  * anywhere else, so an escaped character here still renders as its literal
  * form in the final HTML; it is only prevented from being *parsed* as
  * Markdown syntax.
+ *
+ * Nov 2026 review: `: . @` too. GFM turns a bare `https://…`, `www.…` or
+ * `a@b.c` into a link, so a contact form `fullName` of
+ * `https://evil.example/login` became a clickable link in the association's
+ * own acknowledgement email to any address the visitor typed. Escaping
+ * those characters stops the autolink; inside an intended
+ * `[{{link}}]({{link}})` the escapes still resolve to the plain URL
+ * (checked against marked), and every seeded template uses that form.
  */
-const MARKDOWN_METACHARS = /[\\[\]()`*_<>!{}]/g;
+const MARKDOWN_METACHARS = /[\\[\]()`*_<>!{}:.@]/g;
 
 function escapeMarkdown(value: string): string {
   return value.replace(MARKDOWN_METACHARS, '\\$&');

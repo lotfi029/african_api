@@ -113,6 +113,14 @@ export class HttpExceptionFilter implements ExceptionFilter {
       if (driverError?.code === 'ER_DUP_ENTRY' || driverError?.errno === 1062) {
         return { status: 409, code: FallbackCode.CONFLICT, title: 'A record with that value already exists' };
       }
+      // Nov 2026 review: bad input the DTOs let through (an id that names no
+      // row, a non-numeric id, a value too long or too large for its column)
+      // is the client's error, not a 500. 1452 ER_NO_REFERENCED_ROW_2,
+      // 1366 ER_TRUNCATED_WRONG_VALUE_FOR_FIELD, 1406 ER_DATA_TOO_LONG,
+      // 1264 ER_WARN_DATA_OUT_OF_RANGE.
+      if (driverError?.errno !== undefined && [1452, 1366, 1406, 1264].includes(driverError.errno)) {
+        return { status: 400, code: ErrorCode.VALIDATION_FAILED, title: 'A value does not fit or refers to something that does not exist' };
+      }
       return { status: 500, code: FallbackCode.INTERNAL_ERROR, title: 'Database error' };
     }
 
