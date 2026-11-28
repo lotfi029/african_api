@@ -8,8 +8,15 @@ name: VPS deploy
 # Secrets: VPS_HOST, VPS_USER, VPS_SSH_KEY, VPS_KNOWN_HOSTS. GHCR auth uses GITHUB_TOKEN.
 # deploy/vps/README.md is the runbook.
 
+#
+# Nov 2026 review: runs after CI passes on main, not alongside it. On push it used to race CI,
+# so 0a6c3a2 (17 Nov) shipped to production with four failing smoke cases. It builds the exact
+# commit CI tested (workflow_run.head_sha), not whatever main points at by then.
+
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -19,10 +26,14 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/lotfi029/africa-api
+  # The commit CI tested; a manual run builds the commit it was started on.
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
   build:
-    if: vars.VPS_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.VPS_ENABLED == 'true' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -31,8 +42,10 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
       - id: tag
-        run: echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+        run: echo "tag=${SHA::12}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
