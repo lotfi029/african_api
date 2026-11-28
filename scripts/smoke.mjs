@@ -1405,15 +1405,15 @@ test('M1/5.2: a locked-out account can recover via password reset', async () => 
 
   const EMAIL = 'editor@homeafrican.com';
   await withDb(async (conn) => {
-    const [[before]] = await conn.query('SELECT is_locked, failed_logins FROM users WHERE email = ?', [EMAIL]);
+    const [[before]] = await conn.query('SELECT is_locked, failed_logins, last_failed_login_at FROM users WHERE email = ?', [EMAIL]);
     try {
-      // Simulate the locked state directly — tripping it via 10 real HTTP
+      // Simulate the lockout directly — tripping it via 10 real HTTP
       // failures would also have to survive AuthService's own 5-per-60s
       // per-email rate limit (a *separate* mechanism from the 10-failure
-      // account lock, checkEmailRateLimit), which would make this take
-      // minutes to run. The fix under test only cares that resetPassword()
-      // clears isLocked/failedLogins, not how the account got locked.
-      await conn.query('UPDATE users SET is_locked = 1, failed_logins = 10 WHERE email = ?', [EMAIL]);
+      // lockout, checkEmailRateLimit), which would make this take minutes
+      // to run. Migration 025: the lockout is failed_logins within the
+      // window of last_failed_login_at; it never sets is_locked.
+      await conn.query('UPDATE users SET is_locked = 0, failed_logins = 10, last_failed_login_at = NOW(3) WHERE email = ?', [EMAIL]);
 
       const lockedLogin = await fetch(`${BASE}/admin/auth/login`, {
         method: 'POST',
@@ -1439,9 +1439,10 @@ test('M1/5.2: a locked-out account can recover via password reset', async () => 
       // a later case calling editorSession() signs in again.
       cachedEditorSession = undefined;
 
-      const [[after]] = await conn.query('SELECT is_locked, failed_logins FROM users WHERE email = ?', [EMAIL]);
-      assert(Number(after.is_locked) === 0, `expected isLocked cleared after reset, got is_locked=${after.is_locked}`);
+      const [[after]] = await conn.query('SELECT is_locked, failed_logins, last_failed_login_at FROM users WHERE email = ?', [EMAIL]);
+      assert(Number(after.is_locked) === 0, `a reset must not lock the account, got is_locked=${after.is_locked}`);
       assert(Number(after.failed_logins) === 0, `expected failedLogins cleared after reset, got failed_logins=${after.failed_logins}`);
+      assert(after.last_failed_login_at === null, 'expected last_failed_login_at cleared after reset');
 
       const finalLogin = await fetch(`${BASE}/admin/auth/login`, {
         method: 'POST',
@@ -1456,7 +1457,53 @@ test('M1/5.2: a locked-out account can recover via password reset', async () => 
         csrfToken: (await finalLogin.json()).csrfToken,
       };
     } finally {
-      await conn.query('UPDATE users SET is_locked = ?, failed_logins = ? WHERE email = ?', [before.is_locked, before.failed_logins, EMAIL]);
+      await conn.query('UPDATE users SET is_locked = ?, failed_logins = ?, last_failed_login_at = ? WHERE email = ?', [
+        before.is_locked,
+        before.failed_logins,
+        before.last_failed_login_at,
+        EMAIL,
+      ]);
+    }
+  });
+});
+
+test('migration 025: an admin lock is not undone by an emailed link', async () => {
+  // Uses the accept route (no route throttle) and one forgot call, so it
+  // leaves the 3-per-hour reset budget to the cases above and below.
+  const EMAIL = 'editor@homeafrican.com';
+  await withDb(async (conn) => {
+    const [[before]] = await conn.query('SELECT id, is_locked FROM users WHERE email = ?', [EMAIL]);
+    try {
+      await conn.query('UPDATE users SET is_locked = 1 WHERE id = ?', [before.id]);
+      await conn.query("UPDATE auth_tokens SET used_at = NOW(3) WHERE user_id = ? AND used_at IS NULL", [before.id]);
+
+      // forgot-password answers as usual but issues no link for a locked account.
+      const forgot = await fetch(`${BASE}/admin/auth/forgot`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: EMAIL }),
+      });
+      assert(forgot.status < 300, `forgot must answer as usual, got ${forgot.status}`);
+      const [[{ open }]] = await conn.query('SELECT COUNT(*) AS open FROM auth_tokens WHERE user_id = ? AND used_at IS NULL', [before.id]);
+      assert(Number(open) === 0, `a locked account must get no reset link, found ${open} open`);
+
+      // A link issued before the lock is refused, and the lock stays.
+      const rawToken = randomBytes(32).toString('base64url');
+      await conn.query(
+        'INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 60 MINUTE))',
+        [before.id, 'invite', hashToken(rawToken)],
+      );
+      const accept = await fetch(`${BASE}/admin/auth/accept/${rawToken}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: PASSWORD }),
+      });
+      assert(accept.status === 400, `a link for a locked account must be refused, got ${accept.status}`);
+      const [[after]] = await conn.query('SELECT is_locked FROM users WHERE id = ?', [before.id]);
+      assert(Number(after.is_locked) === 1, 'the admin lock must stay after a refused link');
+    } finally {
+      await conn.query('UPDATE users SET is_locked = ? WHERE id = ?', [before.is_locked, before.id]);
+      await conn.query("UPDATE auth_tokens SET used_at = NOW(3) WHERE user_id = ? AND used_at IS NULL", [before.id]);
     }
   });
 });

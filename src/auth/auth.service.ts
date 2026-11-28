@@ -35,6 +35,25 @@ const LOGIN_ATTEMPT_MAX_TRACKED = 10_000;
 const INVITE_TOKEN_HOURS = 48;
 const RESET_TOKEN_MINUTES = 60;
 
+/**
+ * Migration 025: ten failed sign-ins within 15 minutes of each other refuse
+ * sign-in until 15 minutes after the last one. It used to set the admin's
+ * `isLocked` flag for good, so anyone who knew an email could lock that
+ * account in about two minutes and keep it locked; now it lifts on its own.
+ */
+export const FAILED_LOGIN_LIMIT = 10;
+export const FAILED_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
+/** Failures still counted at `now`: the count resets once the window since the last failure has passed. */
+export function liveFailedLogins(user: Pick<User, 'failedLogins' | 'lastFailedLoginAt'>, now = Date.now()): number {
+  if (!user.lastFailedLoginAt) return 0;
+  return now - new Date(user.lastFailedLoginAt).getTime() < FAILED_LOGIN_WINDOW_MS ? user.failedLogins : 0;
+}
+
+export function isLockedOut(user: Pick<User, 'failedLogins' | 'lastFailedLoginAt'>, now = Date.now()): boolean {
+  return liveFailedLogins(user, now) >= FAILED_LOGIN_LIMIT;
+}
+
 export interface LoginResult {
   token: string;
   user: PublicUser;
@@ -100,9 +119,12 @@ export class AuthService {
     // is guaranteed to fail verification (users.service.ts) but has the
     // same Argon2id shape and cost as a real one, so both paths now take
     // the same time regardless of which branch is about to be taken.
-    const ok = await this.passwordService.verify(user && !user.isLocked ? user.passwordHash : UNUSABLE_PASSWORD_HASH, password);
+    const refused = !user || user.isLocked || isLockedOut(user);
+    const ok = await this.passwordService.verify(user && !refused ? user.passwordHash : UNUSABLE_PASSWORD_HASH, password);
 
-    if (!user || user.isLocked) {
+    // A failure during a lockout isn't counted, so the lockout ends 15 minutes
+    // after the tenth failure however many more guesses arrive.
+    if (!user || refused) {
       await this.writeAudit(user?.id ?? null, 'login_failed', user?.id ?? null, user?.name ?? email, req.ipHash);
       throw new ProblemException(401, ErrorCode.UNAUTHENTICATED, 'Invalid email or password');
     }
@@ -114,6 +136,7 @@ export class AuthService {
     }
 
     user.failedLogins = 0;
+    user.lastFailedLoginAt = null;
     user.lastLoginAt = new Date();
     await this.userRepo.save(user);
     this.resetEmailRateLimit(email);
@@ -306,6 +329,7 @@ export class AuthService {
       user.passwordHash = await this.passwordService.hash(input.password);
       user.mustChangePassword = input.mustChangePassword ?? true;
       user.failedLogins = 0;
+      user.lastFailedLoginAt = null;
       await manager.save(user);
       await revokeOpenTokens(manager, user.id);
       const revokedSessions = input.revokeSessions === false ? 0 : await revokeUserSessions(manager, user.id);
@@ -331,7 +355,8 @@ export class AuthService {
     const user = await this.consumeToken(rawToken, 'invite', (u) => assertPasswordPolicy(newPassword, u));
     user.passwordHash = await this.passwordService.hash(newPassword);
     user.mustChangePassword = false;
-    user.isLocked = false;
+    // Migration 025: no longer clears isLocked — an admin's lock is lifted
+    // only by an admin, and consumeToken refuses a locked account.
     await this.userRepo.save(user);
     return toPublicUser(user);
   }
@@ -343,8 +368,12 @@ export class AuthService {
   /** The response is identical whether or not the email exists (FR-A-10) — never used to enumerate staff. */
   async forgotPassword(email: string): Promise<void> {
     const user = await this.userRepo.findOne({ where: { email } });
-    if (!user) return;
+    // Migration 025: an admin-locked account gets no link (and the same
+    // silent response), so a reset can't undo the lock.
+    if (!user || user.isLocked) return;
 
+    // Only the newest reset link works; earlier ones stop when a new one is sent.
+    await revokeOpenTokens(this.authTokenRepo.manager, user.id, 'reset');
     const rawToken = randomBytes(32).toString('base64url');
     await this.authTokenRepo.save(
       this.authTokenRepo.create({
@@ -369,15 +398,11 @@ export class AuthService {
     const user = await this.consumeToken(rawToken, 'reset', (u) => assertPasswordPolicy(newPassword, u));
     user.passwordHash = await this.passwordService.hash(newPassword);
     user.mustChangePassword = false;
-    // M1: acceptInvite already clears isLocked (:244); this path didn't,
-    // and never cleared failedLogins either. A user who mistypes their way
-    // to a lock, then completes an emailed reset, proved mailbox control —
-    // exactly the evidence the lock was waiting for — but previously still
-    // got the generic "Invalid email or password" from login() (:103-106
-    // deliberately lumps locked and unknown together), with unlock being
-    // admin-only. For the sole admin that is unrecoverable through the API.
-    user.isLocked = false;
+    // M1, revised by migration 025: a completed reset proves mailbox control,
+    // so it ends a failed-sign-in lockout at once. It never lifts an admin's
+    // lock — consumeToken refuses a locked account before getting here.
     user.failedLogins = 0;
+    user.lastFailedLoginAt = null;
     await this.userRepo.save(user);
     await revokeUserSessions(this.sessionRepo.manager, user.id);
     return toPublicUser(user);
@@ -409,7 +434,9 @@ export class AuthService {
       }
 
       const user = await manager.findOne(User, { where: { id: authToken.userId } });
-      if (!user) {
+      // Migration 025: an admin-locked account's links are revoked when it is
+      // locked; this also covers a link issued before that change shipped.
+      if (!user || user.isLocked) {
         throw new ProblemException(400, ErrorCode.VALIDATION_FAILED, 'This link is invalid or has expired');
       }
 
@@ -421,14 +448,15 @@ export class AuthService {
     });
   }
 
+  /** Migration 025: counts within the rolling window and never sets isLocked (that is the admin's lock). */
   private async registerFailedAttempt(user: User): Promise<void> {
-    user.failedLogins += 1;
-    if (user.failedLogins >= 10) {
-      user.isLocked = true;
-    }
+    const now = Date.now();
+    user.failedLogins = liveFailedLogins(user, now) + 1;
+    user.lastFailedLoginAt = new Date(now);
     await this.userRepo.save(user);
 
-    if (user.isLocked) {
+    // Reaching the limit still ends every session, as the old lock did.
+    if (user.failedLogins === FAILED_LOGIN_LIMIT) {
       await revokeUserSessions(this.sessionRepo.manager, user.id);
     }
   }
